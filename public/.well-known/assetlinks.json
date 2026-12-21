@@ -1,1 +1,14 @@
-[]
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.hf.testforge",
+      "sha256_cert_fingerprints": [
+        "6A:C4:91:E5:98:1D:2D:42:EA:E9:A4:85:32:AA:8E:71:19:8B:A1:71:5E:0E:AD:09:88:B9:66:4A:35:81:1D:86"
+      ]
+    }
+  }
+]
