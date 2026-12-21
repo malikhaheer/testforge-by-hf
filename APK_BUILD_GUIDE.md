@@ -1,27 +1,45 @@
-# Building an Android APK for TestForge by Hf
+# Building the TestForge by Hf Android APK (GitHub Actions TWA)
 
-This project is ready to produce an Android APK directly from GitHub with zero local Android Studio setup.
+This repository builds a signed **Trusted Web Activity (TWA)** Android APK directly in GitHub Actions so **all features work natively**:
+- Google Sign-In
+- AI & PDF Generation (Studio and Subject Projects)
+- **App-owned notifications** (shown from **TestForge by Hf**, not Chrome — once the SHA-256 fingerprint is added below)
+- Full-screen experience with zero browser address bar
+- Automatic updates whenever you re-publish the app
 
-## Option 1: Build APK with GitHub Actions (Automatic)
+## Steps to Build Your APK
 
-1. Push/sync this app to your GitHub repository.
-2. *(Recommended for AI/PDF generation inside the APK)* Go to **GitHub → Settings → Secrets and variables → Actions → Variables** and add:
-   - Name: `VITE_API_BASE_URL`
-   - Value: your live published TestForge URL (no trailing slash, e.g. `https://your-published-app.run.app`)
-3. Go to the **Actions** tab in your GitHub repository.
-4. Select **Build Android APK** → click **Run workflow**.
-5. Wait ~3–5 minutes for the green checkmark.
-6. Scroll to **Artifacts** and download **`TestForge-by-Hf-APK`** (contains `TestForge-by-Hf-debug.apk`).
-7. Install the `.apk` on your Android phone (allow "Install unknown apps" when prompted).
+1. **Publish** your app live in AI Studio and copy the published `https://...` URL.
+2. In your GitHub repository, go to **Settings → Secrets and variables → Actions → Variables → New repository variable**:
+   - Name: `APP_URL`
+   - Value: your live published URL (e.g. `https://your-published-app.run.app`, no trailing path needed).
+3. Push this update to GitHub (or open **Actions → Build Android APK → Run workflow**).
+4. Once it turns green, download **`TestForge-by-Hf-APK`** from **Artifacts** and install `TestForge-by-Hf.apk` on your Android phone (uninstall any older test APK once first).
 
-> **Note on Google Sign-In in Capacitor APKs:** Android WebViews sometimes restrict Google Sign-In popups. If you want seamless Google Sign-In, instant notifications, and automatic server updates without maintaining a separate Capacitor APK, use **Option 2** below.
+## One-Time Step: Make Notifications Come From **TestForge by Hf** (Not Chrome)
 
-## Option 2: Trusted Web Activity (TWA) APK via PWABuilder (Best for Google Sign-In)
+1. Open the finished GitHub Actions run summary and copy the **SHA-256 fingerprint** printed there.
+2. Add it to `public/.well-known/assetlinks.json` (or set the server environment variable `ANDROID_SHA256_FINGERPRINTS`), then **Publish** again:
 
-Because TestForge by Hf now includes a complete `manifest.json`, service worker (`sw.js`), and 192px/512px/maskable PNG icons:
+```json
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.hf.testforge",
+      "sha256_cert_fingerprints": ["PASTE_YOUR_SHA256_HERE"]
+    }
+  }
+]
+```
 
-1. Publish your app live first.
-2. Open [pwabuilder.com](https://www.pwabuilder.com/) and paste your live published URL.
-3. Click **Package for stores → Android → Generate Package**.
-4. Download the zip containing your signed `.apk` (and `.aab` for Google Play Store).
-5. Everything—Google Sign-In, Firebase live notifications, PDF uploads, and future updates—works automatically.
+After that, Android verifies your app ownership automatically: the top Chrome bar disappears **and** every notification displays under **TestForge by Hf** with your app icon.
+
+## Optional Permanent Keystore Secrets (Recommended Long-Term)
+
+The workflow caches your keystore automatically so updates install over previous versions. To make sure the keystore never expires even after long periods of inactivity, you can optionally add these GitHub Actions Secrets:
+- `ANDROID_KEYSTORE_BASE64`
+- `ANDROID_KEYSTORE_PASSWORD`
+- `ANDROID_KEY_PASSWORD`
+- `ANDROID_KEY_ALIAS`

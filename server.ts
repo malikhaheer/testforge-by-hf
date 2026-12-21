@@ -1096,6 +1096,45 @@ app.use((err: Error & { type?: string; status?: number }, _req: Request, res: Re
 });
 
 async function startServer() {
+  // Digital Asset Links for Android TWA (enables full-screen mode & app-owned notifications)
+  app.get('/.well-known/assetlinks.json', (_req: Request, res: Response) => {
+    const envFingerprints = (process.env.ANDROID_SHA256_FINGERPRINTS || '')
+      .split(',')
+      .map((s) => s.trim().toUpperCase())
+      .filter((s) => /^[0-9A-F]{2}(:[0-9A-F]{2}){31}$/.test(s));
+    const packageName = (process.env.ANDROID_PACKAGE_NAME || 'com.hf.testforge').trim();
+
+    res.setHeader('Content-Type', 'application/json');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+
+    if (envFingerprints.length > 0) {
+      res.json([
+        {
+          relation: ['delegate_permission/common.handle_all_urls'],
+          target: {
+            namespace: 'android_app',
+            package_name: packageName,
+            sha256_cert_fingerprints: envFingerprints,
+          },
+        },
+      ]);
+      return;
+    }
+
+    const staticPath = path.resolve(
+      __dirname,
+      IS_PROD ? 'dist' : 'public',
+      '.well-known',
+      'assetlinks.json'
+    );
+    if (fs.existsSync(staticPath)) {
+      res.sendFile(staticPath);
+      return;
+    }
+
+    res.json([]);
+  });
+
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({

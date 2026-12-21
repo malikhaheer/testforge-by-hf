@@ -3,8 +3,8 @@ name: Build Android APK
 on:
   workflow_dispatch:
     inputs:
-      api_base_url:
-        description: 'Optional live backend URL for AI/PDF generation (e.g. https://your-app-url.run.app)'
+      app_url:
+        description: 'Live published HTTPS URL of TestForge by Hf (e.g. https://your-app.run.app)'
         required: false
         default: ''
   push:
@@ -14,148 +14,230 @@ on:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 20
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Resolve and validate live APP_URL
+        id: url
+        env:
+          INPUT_URL: ${{ github.event.inputs.app_url }}
+          VAR_URL: ${{ vars.APP_URL }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const raw = (process.env.INPUT_URL || process.env.VAR_URL || "").trim();
+            if (!raw) {
+              console.error("::error::APP_URL is not set! Add your published HTTPS URL in GitHub -> Settings -> Secrets and variables -> Actions -> Variables (name: APP_URL), or pass it when running the workflow manually.");
+              process.exit(1);
+            }
+            let parsed;
+            try {
+              parsed = new URL(raw);
+            } catch {
+              console.error(`::error::Invalid APP_URL: ${raw}`);
+              process.exit(1);
+            }
+            if (parsed.protocol !== "https:") {
+              console.error("::error::APP_URL must start with https://");
+              process.exit(1);
+            }
+            const cleanOrigin = `${parsed.protocol}//${parsed.host}`;
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `origin=${cleanOrigin}\nhost=${parsed.host}\n`);
+            console.log(`Building TestForge by Hf TWA APK for ${cleanOrigin}`);
+          '
 
       - name: Set up Node.js 24
         uses: actions/setup-node@v5
         with:
           node-version: '24'
 
-      - name: Set up Java 21
+      - name: Set up Java 17
         uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
-          java-version: '21'
+          java-version: '17'
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
 
-      - name: Install web dependencies
-        run: |
-          if [ -f "package-lock.json" ]; then
-            npm ci --no-audit --no-fund --legacy-peer-deps
-          else
-            npm install --no-audit --no-fund --legacy-peer-deps
-          fi
+      - name: Install Bubblewrap CLI
+        run: npm install -g --no-audit --no-fund @bubblewrap/cli
 
-      - name: Build production web bundle
-        env:
-          VITE_API_BASE_URL: ${{ github.event.inputs.api_base_url || vars.VITE_API_BASE_URL || '' }}
-          VITE_APP_VERSION_CODE: ${{ github.run_number }}
-          VITE_APP_VERSION_NAME: 1.0.${{ github.run_number }}
-        run: npm run build
-
-      - name: Install Capacitor 8 CLI & Android platform
-        run: npm install --no-audit --no-fund --legacy-peer-deps @capacitor/cli@8 @capacitor/android@8
-
-      - name: Initialize & sync Android project
-        run: |
-          if [ ! -d "android" ]; then
-            ./node_modules/.bin/cap add android
-          fi
-          ./node_modules/.bin/cap sync android
-
-      - name: Add Android Internet & Notification permissions
-        run: |
-          node -e '
-            const fs = require("fs");
-            const p = "android/app/src/main/AndroidManifest.xml";
-            let xml = fs.readFileSync(p, "utf8");
-            const perms = [
-              "android.permission.INTERNET",
-              "android.permission.POST_NOTIFICATIONS",
-              "android.permission.ACCESS_NETWORK_STATE"
-            ];
-            for (const perm of perms) {
-              const tag = `<uses-permission android:name="${perm}" />`;
-              if (!xml.includes(perm)) {
-                xml = xml.replace("</manifest>", `    ${tag}\n</manifest>`);
-              }
-            }
-            fs.writeFileSync(p, xml);
-          '
-
-      - name: Set auto-incrementing APK version
-        env:
-          RUN_NUMBER: ${{ github.run_number }}
-        run: |
-          node -e '
-            const fs = require("fs");
-            const p = "android/app/build.gradle";
-            let gradle = fs.readFileSync(p, "utf8");
-            const code = Number(process.env.RUN_NUMBER || "1");
-            const name = `1.0.${code}`;
-            gradle = gradle.replace(/versionCode\s*=?\s*\d+/, (m) =>
-              m.includes("=") ? `versionCode = ${code}` : `versionCode ${code}`
-            );
-            gradle = gradle.replace(/versionName\s*=?\s*["\x27][^"\x27]+["\x27]/, (m) =>
-              m.includes("=") ? `versionName = "${name}"` : `versionName "${name}"`
-            );
-            fs.writeFileSync(p, gradle);
-            console.log(`Set Android version to ${name} (versionCode ${code})`);
-          '
+      - name: Configure Bubblewrap toolchain
+        run: bubblewrap updateConfig --jdkPath="$JAVA_HOME" --androidSdkPath="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
 
       - name: Check signing key mode
         id: key-mode
         env:
-          ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
-          if [ -n "$ANDROID_DEBUG_KEYSTORE_BASE64" ]; then
+          if [ -n "$KEYSTORE_B64" ]; then
             echo "use_cache=false" >> "$GITHUB_OUTPUT"
           else
             echo "use_cache=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Restore cached debug signing key
+      - name: Restore cached signing keystore
         if: steps.key-mode.outputs.use_cache == 'true'
         uses: actions/cache@v4
         with:
-          path: ~/.android/debug.keystore
-          key: testforge-debug-keystore-v1
+          path: ~/.android/testforge-twa.keystore
+          key: testforge-twa-keystore-v1
 
-      - name: Prepare consistent debug signing key
+      - name: Prepare persistent signing keystore
+        id: keystore
         env:
-          ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          SECRET_STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          SECRET_KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          SECRET_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
-          mkdir -p "$HOME/.android"
-          if [ -n "$ANDROID_DEBUG_KEYSTORE_BASE64" ]; then
-            printf '%s' "$ANDROID_DEBUG_KEYSTORE_BASE64" | base64 -d > "$HOME/.android/debug.keystore"
-            chmod 600 "$HOME/.android/debug.keystore"
-            echo "Restored debug keystore from GitHub Secret."
-          elif [ ! -f "$HOME/.android/debug.keystore" ]; then
+          mkdir -p "$HOME/.android" twa-build
+          KS_PATH="$HOME/.android/testforge-twa.keystore"
+          ALIAS="${SECRET_ALIAS:-testforge}"
+          STORE_PASS="${SECRET_STORE_PASS:-testforge123}"
+          KEY_PASS="${SECRET_KEY_PASS:-$STORE_PASS}"
+
+          if [ -n "$KEYSTORE_B64" ]; then
+            printf '%s' "$KEYSTORE_B64" | base64 -d > "$KS_PATH"
+            chmod 600 "$KS_PATH"
+            echo "Loaded signing keystore from GitHub Secret."
+          elif [ ! -f "$KS_PATH" ]; then
             keytool -genkeypair -noprompt \
-              -keystore "$HOME/.android/debug.keystore" \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
+              -keystore "$KS_PATH" \
+              -storepass "$STORE_PASS" \
+              -alias "$ALIAS" \
+              -keypass "$KEY_PASS" \
               -keyalg RSA \
               -keysize 2048 \
               -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
-            chmod 600 "$HOME/.android/debug.keystore"
-            echo "Created new persistent debug keystore (will be cached for future updates)."
+              -dname "CN=TestForge by Hf,O=Hf,C=PK"
+            chmod 600 "$KS_PATH"
+            echo "Created new persistent TWA keystore (cached for future updates)."
           else
-            echo "Reusing cached debug keystore so this APK can update over previous installs."
+            echo "Reusing cached TWA keystore so updates install smoothly and SHA-256 stays the same."
           fi
 
-      - name: Build Android Debug APK
-        working-directory: android
-        run: |
-          chmod +x gradlew
-          ./gradlew assembleDebug
+          cp "$KS_PATH" twa-build/twa.keystore
+          chmod 600 twa-build/twa.keystore
+          echo "alias=$ALIAS" >> "$GITHUB_OUTPUT"
 
-      - name: Rename APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk TestForge-by-Hf-debug.apk
+      - name: Generate twa-manifest.json (with native app notification delegation)
+        working-directory: twa-build
+        env:
+          APP_ORIGIN: ${{ steps.url.outputs.origin }}
+          APP_HOST: ${{ steps.url.outputs.host }}
+          RUN_NUMBER: ${{ github.run_number }}
+          KEY_ALIAS: ${{ steps.keystore.outputs.alias }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const origin = process.env.APP_ORIGIN;
+            const host = process.env.APP_HOST;
+            const versionCode = Number(process.env.RUN_NUMBER || "1");
+            const manifest = {
+              packageId: "com.hf.testforge",
+              host,
+              name: "TestForge by Hf",
+              launcherName: "TestForge",
+              display: "standalone",
+              themeColor: "#1D4ED8",
+              themeColorDark: "#0F172A",
+              navigationColor: "#FFFFFF",
+              navigationColorDark: "#0F172A",
+              navigationDividerColor: "#E2E8F0",
+              navigationDividerColorDark: "#1E293B",
+              backgroundColor: "#F6F8FB",
+              enableNotifications: true,
+              startUrl: "/",
+              iconUrl: `${origin}/pwa-512x512.png`,
+              maskableIconUrl: `${origin}/pwa-maskable-512x512.png`,
+              splashScreenFadeOutDuration: 250,
+              signingKey: {
+                path: "./twa.keystore",
+                alias: process.env.KEY_ALIAS || "testforge"
+              },
+              appVersionName: `1.0.${versionCode}`,
+              appVersionCode: versionCode,
+              shortcuts: [],
+              generatorApp: "bubblewrap-cli",
+              webManifestUrl: `${origin}/manifest.json`,
+              fallbackType: "customtabs",
+              features: {
+                locationDelegation: { enabled: false }
+              },
+              alphaDependencies: { enabled: false },
+              enableSiteSettingsShortcut: true,
+              isChromeOSOnly: false,
+              isMetaQuest: false,
+              minSdkVersion: 21,
+              orientation: "portrait",
+              fingerprints: [],
+              additionalTrustedOrigins: []
+            };
+            fs.writeFileSync("twa-manifest.json", JSON.stringify(manifest, null, 2));
+            console.log("Generated twa-manifest.json for", origin, `v1.0.${versionCode}`);
+          '
+
+      - name: Generate Android TWA project & build signed APK
+        working-directory: twa-build
+        env:
+          SECRET_STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          SECRET_KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          STORE_PASS="${SECRET_STORE_PASS:-testforge123}"
+          KEY_PASS="${SECRET_KEY_PASS:-$STORE_PASS}"
+          export BUBBLEWRAP_KEYSTORE_PASSWORD="$STORE_PASS"
+          export BUBBLEWRAP_KEY_PASSWORD="$KEY_PASS"
+
+          set +o pipefail
+          yes | bubblewrap update --skipVersionUpgrade
+          UPDATE_STATUS=$?
+          set -o pipefail
+          if [ "$UPDATE_STATUS" -ne 0 ]; then
+            exit "$UPDATE_STATUS"
+          fi
+          bubblewrap build --skipPwaValidation
+
+          if [ -f "app-release-signed.apk" ]; then
+            cp app-release-signed.apk ../TestForge-by-Hf.apk
+          else
+            echo "::error::Expected app-release-signed.apk was not created."
+            exit 1
+          fi
+
+      - name: Print SHA-256 fingerprint for app-owned notifications & full-screen mode
+        env:
+          SECRET_STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ steps.keystore.outputs.alias }}
+        run: |
+          STORE_PASS="${SECRET_STORE_PASS:-testforge123}"
+          SHA256=$(keytool -list -v -keystore twa-build/twa.keystore -alias "$KEY_ALIAS" -storepass "$STORE_PASS" | awk -F'SHA256: ' '/SHA256:/{print $2; exit}')
+          echo "================================================================"
+          echo "TestForge by Hf TWA SHA-256 Fingerprint:"
+          echo "$SHA256"
+          echo "================================================================"
+          {
+            echo "### TestForge by Hf APK Built Successfully!"
+            echo ""
+            echo "**Package:** \`com.hf.testforge\`  "
+            echo "**Version:** \`1.0.${{ github.run_number }}\` (build \`#${{ github.run_number }}\`)"
+            echo ""
+            echo "#### One-time step for **app-owned notifications** (from *TestForge by Hf*, not Chrome) & full-screen mode:"
+            echo "Copy this **SHA-256 fingerprint** and share it in AI Studio (or put it in \`public/.well-known/assetlinks.json\`):"
+            echo "\`\`\`text"
+            echo "$SHA256"
+            echo "\`\`\`"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: TestForge-by-Hf-APK
-          path: TestForge-by-Hf-debug.apk
+          path: TestForge-by-Hf.apk
           retention-days: 30
