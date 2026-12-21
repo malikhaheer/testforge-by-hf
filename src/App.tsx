@@ -54,6 +54,7 @@ import {
   isMultiSelectQuestion,
 } from './lib/validation';
 import { AppTheme, loadSavedTheme, applyTheme } from './lib/theme';
+import { isNativeCapacitor } from './lib/platform';
 import {
   focusAudio,
   loadFocusSoundPrefs,
@@ -81,6 +82,7 @@ import {
   AppNotificationItem,
   DeviceNotificationPermission,
   getDeviceNotificationPermission,
+  checkDeviceNotificationPermission,
   loadNotificationsEnabled,
   saveNotificationsEnabled,
   hasSeenNotificationPrompt,
@@ -276,16 +278,22 @@ function TestForgeApp() {
 
   // Register notification service worker & show first-time permission prompt
   useEffect(() => {
+    let cancelled = false;
+    let timer: number | undefined;
     registerNotificationServiceWorker();
-    const perm = getDeviceNotificationPermission();
-    setDevicePermission(perm);
-    if (perm === 'default' && !hasSeenNotificationPrompt()) {
-      const timer = window.setTimeout(() => {
-        setNotifPromptOpen(true);
-      }, 1200);
-      return () => window.clearTimeout(timer);
-    }
-    return undefined;
+    checkDeviceNotificationPermission().then((perm) => {
+      if (cancelled) return;
+      setDevicePermission(perm);
+      if (perm === 'default' && !hasSeenNotificationPrompt()) {
+        timer = window.setTimeout(() => {
+          setNotifPromptOpen(true);
+        }, 1200);
+      }
+    });
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
   }, []);
 
   // Load public developer contact config once
@@ -495,13 +503,28 @@ function TestForgeApp() {
   }, [authReady]);
 
   async function handleSignIn() {
+    if (isNativeCapacitor()) {
+      notify(
+        'info',
+        'Google Sign-In is not supported inside this standalone WebView APK. Install TestForge from Chrome (or build a TWA APK via PWABuilder with your published URL) to sign in with Google.'
+      );
+      return;
+    }
     try {
       await signInWithPopup(auth, googleProvider);
       notify('success', 'Signed in with Google.');
     } catch (err) {
       const code = (err as { code?: string })?.code ?? '';
-      if (code === 'auth/popup-closed-by-user') return;
-      notify('error', 'Sign-in could not be completed. Please allow popups and try again.');
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') return;
+      if (code === 'auth/unauthorized-domain') {
+        notify('error', 'This domain is not authorized for Google Sign-In in Firebase.');
+        return;
+      }
+      if (code === 'auth/popup-blocked') {
+        notify('error', 'Popup was blocked by the browser. Please allow popups and try again.');
+        return;
+      }
+      notify('error', 'Sign-in could not be completed. Please try again in Chrome.');
     }
   }
 

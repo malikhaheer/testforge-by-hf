@@ -77,7 +77,7 @@ export function SettingsView({
         ? 'Allowed & Active'
         : 'Paused in App'
       : devicePermission === 'denied'
-        ? 'Blocked by Browser'
+        ? 'Blocked in Settings'
         : devicePermission === 'unsupported'
           ? 'Not Supported on This Device'
           : 'Not Enabled Yet';
@@ -197,8 +197,8 @@ export function SettingsView({
 
           {devicePermission === 'denied' && (
             <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5 leading-relaxed">
-              Notifications are blocked in your browser or phone settings. To re-enable them, open
-              your browser’s site settings for this page and switch Notifications to Allow.
+              Notifications are blocked in your browser or app settings. To re-enable them, open
+              your device or browser settings for TestForge by Hf and switch Notifications to Allow.
             </p>
           )}
         </div>

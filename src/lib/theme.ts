@@ -1,3 +1,5 @@
+import { applyNativeSystemBars } from './platform';
+
 export type AppTheme = 'light' | 'paper' | 'dark';
 
 const THEME_STORAGE_KEY = 'testforge_theme_v1';
@@ -24,10 +26,12 @@ export function loadSavedTheme(): AppTheme {
 export function applyTheme(theme: AppTheme): void {
   if (typeof document === 'undefined') return;
   document.documentElement.dataset.theme = theme;
+  const color = THEME_META_COLOR[theme];
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
-    meta.setAttribute('content', THEME_META_COLOR[theme]);
+    meta.setAttribute('content', color);
   }
+  void applyNativeSystemBars(theme, color);
   try {
     window.localStorage.setItem(THEME_STORAGE_KEY, theme);
   } catch {

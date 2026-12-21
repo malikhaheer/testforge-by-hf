@@ -1,3 +1,5 @@
+import { getNativeLocalNotifications, isNativeCapacitor } from './platform';
+
 export type NotificationKind = 'approval' | 'announcement' | 'system';
 
 export interface AppNotificationItem {
@@ -18,11 +20,47 @@ const MAX_INBOX_ITEMS = 30;
 
 export type DeviceNotificationPermission = 'granted' | 'denied' | 'default' | 'unsupported';
 
+function mapNativePermission(
+  display: 'granted' | 'denied' | 'prompt' | 'prompt-with-rationale'
+): DeviceNotificationPermission {
+  if (display === 'granted') return 'granted';
+  if (display === 'denied') return 'denied';
+  return 'default';
+}
+
+function stableNotificationId(tag?: string): number {
+  if (!tag) {
+    return (Math.floor(Date.now()) % 2000000000) + 1;
+  }
+  let hash = 0;
+  for (let i = 0; i < tag.length; i += 1) {
+    hash = (hash * 31 + tag.charCodeAt(i)) | 0;
+  }
+  return (Math.abs(hash) % 2000000000) + 1;
+}
+
 export function getDeviceNotificationPermission(): DeviceNotificationPermission {
+  if (getNativeLocalNotifications()) {
+    // Async checkDeviceNotificationPermission() resolves the exact Android permission right after mount
+    return 'default';
+  }
   if (typeof window === 'undefined' || !('Notification' in window)) {
     return 'unsupported';
   }
   return Notification.permission;
+}
+
+export async function checkDeviceNotificationPermission(): Promise<DeviceNotificationPermission> {
+  const native = getNativeLocalNotifications();
+  if (native) {
+    try {
+      const status = await native.checkPermissions();
+      return mapNativePermission(status.display);
+    } catch {
+      return 'unsupported';
+    }
+  }
+  return getDeviceNotificationPermission();
 }
 
 export function loadNotificationsEnabled(): boolean {
@@ -60,6 +98,7 @@ export function markNotificationPromptSeen(): void {
 }
 
 export async function registerNotificationServiceWorker(): Promise<ServiceWorkerRegistration | null> {
+  if (isNativeCapacitor()) return null;
   if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return null;
   try {
     const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
@@ -70,6 +109,22 @@ export async function registerNotificationServiceWorker(): Promise<ServiceWorker
 }
 
 export async function requestDeviceNotificationPermission(): Promise<DeviceNotificationPermission> {
+  const native = getNativeLocalNotifications();
+  if (native) {
+    try {
+      const status = await native.requestPermissions();
+      const mapped = mapNativePermission(status.display);
+      if (mapped === 'granted') {
+        saveNotificationsEnabled(true);
+      }
+      markNotificationPromptSeen();
+      return mapped;
+    } catch {
+      markNotificationPromptSeen();
+      return await checkDeviceNotificationPermission();
+    }
+  }
+
   if (typeof window === 'undefined' || !('Notification' in window)) {
     return 'unsupported';
   }
@@ -92,12 +147,37 @@ export async function showDeviceNotification(
   body: string,
   tag?: string
 ): Promise<boolean> {
-  if (typeof window === 'undefined' || !('Notification' in window)) return false;
-  if (Notification.permission !== 'granted') return false;
   if (!loadNotificationsEnabled()) return false;
 
   const cleanTitle = title.trim().slice(0, 100) || 'TestForge by Hf';
   const cleanBody = body.trim().slice(0, 300);
+
+  const native = getNativeLocalNotifications();
+  if (native) {
+    try {
+      const perm = await native.checkPermissions();
+      if (perm.display !== 'granted') return false;
+      await native.schedule({
+        notifications: [
+          {
+            id: stableNotificationId(tag),
+            title: cleanTitle,
+            body: cleanBody,
+            schedule: {
+              at: new Date(Date.now() + 250),
+              allowWhileIdle: true,
+            },
+          },
+        ],
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  if (typeof window === 'undefined' || !('Notification' in window)) return false;
+  if (Notification.permission !== 'granted') return false;
 
   // Prefer Service Worker showNotification (required on Android Chrome for reliable notifications)
   try {

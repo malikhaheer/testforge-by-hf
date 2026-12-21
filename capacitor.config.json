@@ -9,5 +9,16 @@
   "android": {
     "allowMixedContent": false,
     "backgroundColor": "#F6F8FB"
+  },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "css",
+      "style": "LIGHT"
+    },
+    "StatusBar": {
+      "overlaysWebView": false,
+      "backgroundColor": "#FFFFFF",
+      "style": "LIGHT"
+    }
   }
 }

@@ -49,8 +49,8 @@ jobs:
           VITE_API_BASE_URL: ${{ github.event.inputs.api_base_url || vars.VITE_API_BASE_URL || '' }}
         run: npm run build
 
-      - name: Install Capacitor 8 & Android platform
-        run: npm install --no-audit --no-fund --legacy-peer-deps @capacitor/core@8 @capacitor/cli@8 @capacitor/android@8
+      - name: Install Capacitor 8 CLI & Android platform
+        run: npm install --no-audit --no-fund --legacy-peer-deps @capacitor/cli@8 @capacitor/android@8
 
       - name: Initialize & sync Android project
         run: |
