@@ -1,0 +1,260 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user preference and identity summary without exposed PII.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "createdAt", "updatedAt"]
+    },
+    "Project": {
+      "title": "Project",
+      "description": "Subject study project holding books, assignments, model papers, past papers, and saved exam paper pattern.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 6, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerDisplayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 500 },
+        "defaultSingleCount": { "type": "integer" },
+        "defaultMultiCount": { "type": "integer" },
+        "defaultDurationMinutes": { "type": "integer" },
+        "defaultMarksSingle": { "type": "number" },
+        "defaultMarksMulti": { "type": "number" },
+        "defaultNegativeMarking": { "type": "number" },
+        "defaultMultiPartialCredit": { "type": "boolean" },
+        "defaultPassingPercent": { "type": "integer" },
+        "defaultDifficulty": { "type": "string", "enum": ["easy", "medium", "hard", "mixed"] },
+        "patternNotes": { "type": "string", "maxLength": 600 },
+        "materialCount": { "type": "integer" },
+        "totalSizeBytes": { "type": "integer" },
+        "isShared": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "ownerId", "name", "subject", "description",
+        "defaultSingleCount", "defaultMultiCount", "defaultDurationMinutes",
+        "defaultMarksSingle", "defaultMarksMulti", "defaultNegativeMarking",
+        "defaultMultiPartialCredit", "defaultPassingPercent", "defaultDifficulty",
+        "patternNotes", "materialCount", "totalSizeBytes", "createdAt", "updatedAt"
+      ]
+    },
+    "ProjectMaterial": {
+      "title": "ProjectMaterial",
+      "description": "Metadata and indexed chapter/concept digest for a book, assignment, model paper, or past paper saved under a Project.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 6, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "minLength": 6, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "mimeType": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "enum": ["book", "assignment", "model_paper", "past_paper", "notes"] },
+        "sizeBytes": { "type": "integer" },
+        "chapters": { "type": "array", "description": "Up to 40 extracted chapter/section headings." },
+        "summary": { "type": "string", "maxLength": 4000 },
+        "keyPoints": { "type": "array", "description": "Up to 25 concise key concepts or formulas." },
+        "extractedMcqCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "projectId", "ownerId", "fileName", "mimeType", "category",
+        "sizeBytes", "chapters", "summary", "keyPoints", "extractedMcqCount",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "MaterialBank": {
+      "title": "MaterialBank",
+      "description": "Extracted single and multi-select MCQ bank indexed from a saved project material.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "minLength": 6, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "materialId": { "type": "string", "minLength": 6, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "questions": { "type": "array", "description": "Up to 80 extracted MCQ objects." },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "projectId", "materialId", "questions", "updatedAt"]
+    },
+    "Quiz": {
+      "title": "Quiz",
+      "description": "CBT quiz metadata and exam configuration settings, optionally linked to a subject Project.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 6, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "creatorDisplayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 500 },
+        "sourceType": { "type": "string", "enum": ["pdf", "text", "mixed"] },
+        "sourceFileName": { "type": "string", "maxLength": 180 },
+        "durationMinutes": { "type": "integer" },
+        "questionCount": { "type": "integer" },
+        "difficulty": { "type": "string", "enum": ["easy", "medium", "hard", "mixed"] },
+        "negativeMarking": { "type": "number" },
+        "marksPerQuestion": { "type": "number" },
+        "passingPercent": { "type": "integer" },
+        "shuffleQuestions": { "type": "boolean" },
+        "shuffleOptions": { "type": "boolean" },
+        "isShared": { "type": "boolean" },
+        "projectId": { "type": "string", "maxLength": 64 },
+        "projectName": { "type": "string", "maxLength": 120 },
+        "marksPerMulti": { "type": "number" },
+        "multiPartialCredit": { "type": "boolean" },
+        "paperPatternSummary": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "ownerId", "creatorDisplayName", "title", "subject", "description",
+        "sourceType", "sourceFileName", "durationMinutes", "questionCount",
+        "difficulty", "negativeMarking", "marksPerQuestion", "passingPercent",
+        "shuffleQuestions", "shuffleOptions", "isShared", "createdAt", "updatedAt"
+      ]
+    },
+    "QuizBank": {
+      "title": "QuizBank",
+      "description": "Bounded question bank belonging to a quiz document (up to 80 single/multi-select MCQs).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "quizId": { "type": "string", "minLength": 6, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "questions": { "type": "array", "description": "Ordered list of 1 to 80 MCQ objects." },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "quizId", "questions", "updatedAt"]
+    },
+    "Attempt": {
+      "title": "Attempt",
+      "description": "Immutable completed CBT quiz attempt record for score history and retries.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 6, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "quizId": { "type": "string", "minLength": 6, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "quizTitle": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "quizSubject": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "participantName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "attemptNumber": { "type": "integer" },
+        "isRetry": { "type": "boolean" },
+        "retryMode": { "type": "string", "enum": ["full", "incorrect_only"] },
+        "correctCount": { "type": "integer" },
+        "incorrectCount": { "type": "integer" },
+        "unansweredCount": { "type": "integer" },
+        "totalQuestions": { "type": "integer" },
+        "scorePercent": { "type": "number" },
+        "marksObtained": { "type": "number" },
+        "maxMarks": { "type": "number" },
+        "passingPercent": { "type": "integer" },
+        "passed": { "type": "boolean" },
+        "timeTakenSeconds": { "type": "integer" },
+        "durationMinutes": { "type": "integer" },
+        "answers": { "type": "array", "description": "Bounded list of up to 80 answer entries." },
+        "status": { "type": "string", "enum": ["completed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "ownerId", "quizId", "quizTitle", "quizSubject", "participantName",
+        "attemptNumber", "isRetry", "retryMode", "correctCount", "incorrectCount",
+        "unansweredCount", "totalQuestions", "scorePercent", "marksObtained",
+        "maxMarks", "passingPercent", "passed", "timeTakenSeconds",
+        "durationMinutes", "answers", "status", "createdAt"
+      ]
+    },
+    "AppAccessConfig": {
+      "title": "AppAccessConfig",
+      "description": "Public developer contact details used to route permission requests via WhatsApp or email.",
+      "type": "object",
+      "properties": {
+        "developerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "contactEmail": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "whatsappNumber": { "type": "string", "maxLength": 25 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["developerName", "contactEmail", "whatsappNumber", "updatedAt"]
+    },
+    "ApprovedUser": {
+      "title": "ApprovedUser",
+      "description": "Developer-managed access approval entry keyed by lowercase Google email address.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "status": { "type": "string", "enum": ["approved", "revoked"] },
+        "notes": { "type": "string", "maxLength": 240 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "fullName", "phone", "status", "notes", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "AdminNote": {
+      "title": "AdminNote",
+      "description": "Broadcast announcement or note published by the developer admin to notify all users.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 6, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "isPublic": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "message", "authorId", "authorName", "isPublic", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "UserProfile" },
+      "description": "Private user profile documents owned strictly by the user."
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "Project" },
+      "description": "Subject projects owned by creator; readable by anyone with link when isShared is true."
+    },
+    "/projects/{projectId}/materials/{materialId}": {
+      "schema": { "$ref": "ProjectMaterial" },
+      "description": "Indexed book, assignment, model paper, and past paper digests under a project; readable when parent project isShared is true."
+    },
+    "/projects/{projectId}/materials/{materialId}/banks/{bankId}": {
+      "schema": { "$ref": "MaterialBank" },
+      "description": "Extracted single/multi-select MCQ bank for each saved material; readable when parent project isShared is true."
+    },
+    "/quizzes/{quizId}": {
+      "schema": { "$ref": "Quiz" },
+      "description": "Quiz metadata and exam configuration; readable by owner or anyone with link when isShared is true."
+    },
+    "/quizzes/{quizId}/banks/{bankId}": {
+      "schema": { "$ref": "QuizBank" },
+      "description": "Question bank document ('main') gated by parent Quiz ownership or shared flag."
+    },
+    "/attempts/{attemptId}": {
+      "schema": { "$ref": "Attempt" },
+      "description": "Completed attempt records owned strictly by the attempting user; immutable after creation."
+    },
+    "/appConfig/{docId}": {
+      "schema": { "$ref": "AppAccessConfig" },
+      "description": "Single public config document ('access') storing developer WhatsApp and email contact info; writable only by admin."
+    },
+    "/approvedUsers/{emailKey}": {
+      "schema": { "$ref": "ApprovedUser" },
+      "description": "Developer-managed approval entries keyed by lowercase email; readable only by admin or the matching verified user."
+    },
+    "/announcements/{noteId}": {
+      "schema": { "$ref": "AdminNote" },
+      "description": "Public broadcast notes posted by the developer admin for all users; immutable and writable only by admin."
+    }
+  }
+}

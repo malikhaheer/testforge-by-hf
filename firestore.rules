@@ -1,0 +1,637 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net — default deny all unmatched paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Global Hardened Primitives ----
+    function isValidId(id) {
+      return id is string && id.size() >= 6 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidUid(uid) {
+      return uid is string && uid.size() >= 1 && uid.size() <= 128 && uid.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailDocId(email) {
+      return email is string
+        && email.size() >= 5
+        && email.size() <= 160
+        && email.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function callerEmail() {
+      return ('email' in request.auth.token && request.auth.token.email is string)
+        ? request.auth.token.email.lower()
+        : '';
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && callerEmail() == 'mh1751777@gmail.com';
+    }
+
+    function approvalRef(emailKey) {
+      return /databases/$(database)/documents/approvedUsers/$(emailKey);
+    }
+
+    function hasAccessApproval() {
+      return isAdmin() || (
+        isVerifiedUser()
+        && isValidEmailDocId(callerEmail())
+        && exists(approvalRef(callerEmail()))
+        && get(approvalRef(callerEmail())).data.status == 'approved'
+      );
+    }
+
+    function quizRef(quizId) {
+      return /databases/$(database)/documents/quizzes/$(quizId);
+    }
+
+    function projectRef(projectId) {
+      return /databases/$(database)/documents/projects/$(projectId);
+    }
+
+    // ---- Validation Blueprints ----
+    function isValidAppConfig(data) {
+      return data.keys().hasAll(['developerName', 'contactEmail', 'whatsappNumber', 'updatedAt'])
+        && data.keys().hasOnly(['developerName', 'contactEmail', 'whatsappNumber', 'updatedAt'])
+        && data.developerName is string && data.developerName.size() >= 1 && data.developerName.size() <= 80
+        && data.contactEmail is string && isValidEmailDocId(data.contactEmail.lower())
+        && data.whatsappNumber is string && data.whatsappNumber.size() <= 25
+        && data.whatsappNumber.matches('^[0-9+\\-\\s]{0,25}$')
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidApprovedUser(data, emailKey) {
+      return data.keys().hasAll(['email', 'fullName', 'phone', 'status', 'notes', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'fullName', 'phone', 'status', 'notes', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.email is string
+        && data.email == emailKey
+        && isValidEmailDocId(data.email)
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100
+        && data.phone is string && data.phone.size() <= 30
+        && data.status in ['approved', 'revoked']
+        && data.notes is string && data.notes.size() <= 240
+        && data.updatedBy == request.auth.uid
+        && isValidUid(data.updatedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminNote(data, noteId) {
+      return data.keys().hasAll(['id', 'title', 'message', 'authorId', 'authorName', 'isPublic', 'createdAt'])
+        && data.keys().hasOnly(['id', 'title', 'message', 'authorId', 'authorName', 'isPublic', 'createdAt'])
+        && data.id == noteId
+        && isValidId(data.id)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 1500
+        && data.authorId == request.auth.uid
+        && isValidUid(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.isPublic == true
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'createdAt', 'updatedAt'])
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && isValidUid(data.uid)
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 80
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProject(data, projectId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'name', 'subject', 'description',
+          'defaultSingleCount', 'defaultMultiCount', 'defaultDurationMinutes',
+          'defaultMarksSingle', 'defaultMarksMulti', 'defaultNegativeMarking',
+          'defaultMultiPartialCredit', 'defaultPassingPercent', 'defaultDifficulty',
+          'patternNotes', 'materialCount', 'totalSizeBytes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'ownerDisplayName', 'name', 'subject', 'description',
+          'defaultSingleCount', 'defaultMultiCount', 'defaultDurationMinutes',
+          'defaultMarksSingle', 'defaultMarksMulti', 'defaultNegativeMarking',
+          'defaultMultiPartialCredit', 'defaultPassingPercent', 'defaultDifficulty',
+          'patternNotes', 'materialCount', 'totalSizeBytes', 'isShared',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id == projectId
+        && isValidId(data.id)
+        && data.ownerId == request.auth.uid
+        && isValidUid(data.ownerId)
+        && (!('ownerDisplayName' in data) || (data.ownerDisplayName is string && data.ownerDisplayName.size() >= 1 && data.ownerDisplayName.size() <= 80))
+        && (!('isShared' in data) || data.isShared is bool)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 80
+        && data.description is string && data.description.size() <= 500
+        && data.defaultSingleCount is int && data.defaultSingleCount >= 0 && data.defaultSingleCount <= 70
+        && data.defaultMultiCount is int && data.defaultMultiCount >= 0 && data.defaultMultiCount <= 40
+        && data.defaultDurationMinutes is int && data.defaultDurationMinutes >= 1 && data.defaultDurationMinutes <= 300
+        && (data.defaultMarksSingle is int || data.defaultMarksSingle is float)
+        && data.defaultMarksSingle >= 0.5 && data.defaultMarksSingle <= 20
+        && (data.defaultMarksMulti is int || data.defaultMarksMulti is float)
+        && data.defaultMarksMulti >= 0.5 && data.defaultMarksMulti <= 20
+        && (data.defaultNegativeMarking is int || data.defaultNegativeMarking is float)
+        && data.defaultNegativeMarking >= 0 && data.defaultNegativeMarking <= 10
+        && data.defaultMultiPartialCredit is bool
+        && data.defaultPassingPercent is int && data.defaultPassingPercent >= 0 && data.defaultPassingPercent <= 100
+        && data.defaultDifficulty in ['easy', 'medium', 'hard', 'mixed']
+        && data.patternNotes is string && data.patternNotes.size() <= 600
+        && data.materialCount is int && data.materialCount >= 0 && data.materialCount <= 1000
+        && data.totalSizeBytes is int && data.totalSizeBytes >= 0 && data.totalSizeBytes <= 107374182400
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProjectMaterial(data, projectId, materialId) {
+      return data.keys().hasAll([
+          'id', 'projectId', 'ownerId', 'fileName', 'mimeType', 'category',
+          'sizeBytes', 'chapters', 'summary', 'keyPoints', 'extractedMcqCount',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'projectId', 'ownerId', 'fileName', 'mimeType', 'category',
+          'sizeBytes', 'chapters', 'summary', 'keyPoints', 'extractedMcqCount',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id == materialId
+        && isValidId(data.id)
+        && data.projectId == projectId
+        && isValidId(data.projectId)
+        && data.ownerId == request.auth.uid
+        && isValidUid(data.ownerId)
+        && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 180
+        && data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 120
+        && data.category in ['book', 'assignment', 'model_paper', 'past_paper', 'notes']
+        && data.sizeBytes is int && data.sizeBytes >= 0 && data.sizeBytes <= 104857600
+        && data.chapters is list && data.chapters.size() <= 40
+        && (data.chapters.size() == 0 || (data.chapters[0] is string && data.chapters[0].size() <= 120))
+        && data.summary is string && data.summary.size() <= 4000
+        && data.keyPoints is list && data.keyPoints.size() <= 25
+        && (data.keyPoints.size() == 0 || (data.keyPoints[0] is string && data.keyPoints[0].size() <= 240))
+        && data.extractedMcqCount is int && data.extractedMcqCount >= 0 && data.extractedMcqCount <= 80
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidQuestionSample(q) {
+      return q is map
+        && q.keys().hasAll(['id', 'prompt', 'options', 'correctIndex', 'explanation', 'topic', 'difficulty', 'origin'])
+        && q.keys().hasOnly([
+          'id', 'prompt', 'options', 'questionType', 'correctIndex',
+          'correctIndices', 'explanation', 'topic', 'difficulty', 'origin'
+        ])
+        && isValidId(q.id)
+        && q.prompt is string && q.prompt.size() >= 1 && q.prompt.size() <= 1200
+        && q.options is list && q.options.size() == 4
+        && q.options[0] is string && q.options[0].size() <= 400
+        && (!('questionType' in q) || q.questionType in ['single', 'multi'])
+        && q.correctIndex is int && q.correctIndex >= 0 && q.correctIndex <= 3
+        && (!('correctIndices' in q) || (q.correctIndices is list && q.correctIndices.size() >= 1 && q.correctIndices.size() <= 4 && q.correctIndices[0] is int))
+        && q.explanation is string && q.explanation.size() <= 900
+        && q.topic is string && q.topic.size() <= 80
+        && q.difficulty in ['easy', 'medium', 'hard']
+        && q.origin in ['extracted', 'generated'];
+    }
+
+    function isValidMaterialBank(data, projectId, materialId) {
+      return data.keys().hasAll(['ownerId', 'projectId', 'materialId', 'questions', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'projectId', 'materialId', 'questions', 'updatedAt'])
+        && data.ownerId == request.auth.uid
+        && isValidUid(data.ownerId)
+        && data.projectId == projectId
+        && isValidId(data.projectId)
+        && data.materialId == materialId
+        && isValidId(data.materialId)
+        && data.questions is list && data.questions.size() >= 1 && data.questions.size() <= 80
+        && isValidQuestionSample(data.questions[0])
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidQuiz(data, quizId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'creatorDisplayName', 'title', 'subject', 'description',
+          'sourceType', 'sourceFileName', 'durationMinutes', 'questionCount',
+          'difficulty', 'negativeMarking', 'marksPerQuestion', 'passingPercent',
+          'shuffleQuestions', 'shuffleOptions', 'isShared', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'creatorDisplayName', 'title', 'subject', 'description',
+          'sourceType', 'sourceFileName', 'durationMinutes', 'questionCount',
+          'difficulty', 'negativeMarking', 'marksPerQuestion', 'marksPerMulti',
+          'multiPartialCredit', 'passingPercent', 'shuffleQuestions', 'shuffleOptions',
+          'isShared', 'projectId', 'projectName', 'paperPatternSummary',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id == quizId
+        && isValidId(data.id)
+        && data.ownerId == request.auth.uid
+        && isValidUid(data.ownerId)
+        && data.creatorDisplayName is string && data.creatorDisplayName.size() >= 1 && data.creatorDisplayName.size() <= 80
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 140
+        && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 80
+        && data.description is string && data.description.size() <= 500
+        && data.sourceType in ['pdf', 'text', 'mixed']
+        && data.sourceFileName is string && data.sourceFileName.size() <= 180
+        && data.durationMinutes is int && data.durationMinutes >= 1 && data.durationMinutes <= 300
+        && data.questionCount is int && data.questionCount >= 1 && data.questionCount <= 80
+        && data.difficulty in ['easy', 'medium', 'hard', 'mixed']
+        && (data.negativeMarking is int || data.negativeMarking is float)
+        && data.negativeMarking >= 0 && data.negativeMarking <= 10
+        && (data.marksPerQuestion is int || data.marksPerQuestion is float)
+        && data.marksPerQuestion >= 0.5 && data.marksPerQuestion <= 20
+        && (!('marksPerMulti' in data) || ((data.marksPerMulti is int || data.marksPerMulti is float) && data.marksPerMulti >= 0.5 && data.marksPerMulti <= 20))
+        && (!('multiPartialCredit' in data) || data.multiPartialCredit is bool)
+        && data.passingPercent is int && data.passingPercent >= 0 && data.passingPercent <= 100
+        && data.shuffleQuestions is bool
+        && data.shuffleOptions is bool
+        && data.isShared is bool
+        && (!('projectId' in data) || (data.projectId is string && isValidId(data.projectId)))
+        && (!('projectName' in data) || (data.projectName is string && data.projectName.size() <= 120))
+        && (!('paperPatternSummary' in data) || (data.paperPatternSummary is string && data.paperPatternSummary.size() <= 200))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidQuizBank(data, quizId) {
+      return data.keys().hasAll(['ownerId', 'quizId', 'questions', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'quizId', 'questions', 'updatedAt'])
+        && data.ownerId == request.auth.uid
+        && isValidUid(data.ownerId)
+        && data.quizId == quizId
+        && isValidId(data.quizId)
+        && data.questions is list
+        && data.questions.size() >= 1
+        && data.questions.size() <= 80
+        && isValidQuestionSample(data.questions[0])
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAnswerSample(a) {
+      return a is map
+        && a.keys().hasAll(['questionId', 'selectedIndex', 'correctIndex', 'isCorrect', 'flagged'])
+        && a.keys().hasOnly([
+          'questionId', 'selectedIndex', 'selectedIndices',
+          'correctIndex', 'correctIndices', 'isCorrect', 'flagged', 'scoreEarned'
+        ])
+        && isValidId(a.questionId)
+        && a.selectedIndex is int && a.selectedIndex >= -1 && a.selectedIndex <= 3
+        && (!('selectedIndices' in a) || (a.selectedIndices is list && a.selectedIndices.size() <= 4))
+        && a.correctIndex is int && a.correctIndex >= 0 && a.correctIndex <= 3
+        && (!('correctIndices' in a) || (a.correctIndices is list && a.correctIndices.size() >= 1 && a.correctIndices.size() <= 4))
+        && a.isCorrect is bool
+        && a.flagged is bool
+        && (!('scoreEarned' in a) || ((a.scoreEarned is int || a.scoreEarned is float) && a.scoreEarned >= -20 && a.scoreEarned <= 20));
+    }
+
+    function isValidAttempt(data, attemptId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'quizId', 'quizTitle', 'quizSubject', 'participantName',
+          'attemptNumber', 'isRetry', 'retryMode', 'correctCount', 'incorrectCount',
+          'unansweredCount', 'totalQuestions', 'scorePercent', 'marksObtained',
+          'maxMarks', 'passingPercent', 'passed', 'timeTakenSeconds',
+          'durationMinutes', 'answers', 'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'quizId', 'quizTitle', 'quizSubject', 'participantName',
+          'attemptNumber', 'isRetry', 'retryMode', 'correctCount', 'incorrectCount',
+          'unansweredCount', 'totalQuestions', 'scorePercent', 'marksObtained',
+          'maxMarks', 'passingPercent', 'passed', 'timeTakenSeconds',
+          'durationMinutes', 'answers', 'status', 'createdAt'
+        ])
+        && data.id == attemptId
+        && isValidId(data.id)
+        && data.ownerId == request.auth.uid
+        && isValidUid(data.ownerId)
+        && isValidId(data.quizId)
+        && data.quizTitle is string && data.quizTitle.size() >= 1 && data.quizTitle.size() <= 140
+        && data.quizSubject is string && data.quizSubject.size() >= 1 && data.quizSubject.size() <= 80
+        && data.participantName is string && data.participantName.size() >= 1 && data.participantName.size() <= 80
+        && data.attemptNumber is int && data.attemptNumber >= 1 && data.attemptNumber <= 10000
+        && data.isRetry is bool
+        && data.retryMode in ['full', 'incorrect_only']
+        && data.correctCount is int && data.correctCount >= 0 && data.correctCount <= 80
+        && data.incorrectCount is int && data.incorrectCount >= 0 && data.incorrectCount <= 80
+        && data.unansweredCount is int && data.unansweredCount >= 0 && data.unansweredCount <= 80
+        && data.totalQuestions is int && data.totalQuestions >= 1 && data.totalQuestions <= 80
+        && (data.correctCount + data.incorrectCount + data.unansweredCount) == data.totalQuestions
+        && (data.scorePercent is int || data.scorePercent is float)
+        && data.scorePercent >= -100 && data.scorePercent <= 100
+        && (data.marksObtained is int || data.marksObtained is float)
+        && data.marksObtained >= 0 && data.marksObtained <= 1600
+        && (data.maxMarks is int || data.maxMarks is float)
+        && data.maxMarks >= 0.5 && data.maxMarks <= 1600
+        && data.passingPercent is int && data.passingPercent >= 0 && data.passingPercent <= 100
+        && data.passed is bool
+        && data.timeTakenSeconds is int && data.timeTakenSeconds >= 0 && data.timeTakenSeconds <= 21600
+        && data.durationMinutes is int && data.durationMinutes >= 1 && data.durationMinutes <= 300
+        && data.answers is list && data.answers.size() >= 1 && data.answers.size() <= 80
+        && isValidAnswerSample(data.answers[0])
+        && data.status == 'completed'
+        && data.createdAt is timestamp;
+    }
+
+    // ---- /appConfig/{docId} ----
+    match /appConfig/{docId} {
+      allow get: if docId == 'access';
+      allow list: if false;
+      allow create: if docId == 'access'
+        && isAdmin()
+        && isValidAppConfig(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if docId == 'access'
+        && isAdmin()
+        && isValidAppConfig(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // ---- /approvedUsers/{emailKey} ----
+    match /approvedUsers/{emailKey} {
+      allow get: if isValidEmailDocId(emailKey)
+        && (isAdmin() || (isVerifiedUser() && callerEmail() == emailKey));
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidEmailDocId(emailKey)
+        && isValidApprovedUser(incoming(), emailKey)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidEmailDocId(emailKey)
+        && isValidApprovedUser(incoming(), emailKey)
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'fullName', 'phone', 'status', 'notes', 'updatedBy', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidEmailDocId(emailKey);
+    }
+
+    // ---- /announcements/{noteId} ----
+    match /announcements/{noteId} {
+      allow get: if isValidId(noteId) && existing().isPublic == true;
+      allow list: if existing().isPublic == true;
+      allow create: if isAdmin()
+        && isValidId(noteId)
+        && isValidAdminNote(incoming(), noteId)
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(noteId);
+    }
+
+    // ---- /users/{userId} ----
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidUid(userId) && request.auth.uid == userId;
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidUid(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidUid(userId)
+        && isValidUserProfile(incoming(), userId)
+        && existing().uid == request.auth.uid
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // ---- /projects/{projectId} ----
+    match /projects/{projectId} {
+      allow get: if isValidId(projectId)
+        && (
+          existing().isShared == true
+          || (isSignedIn() && existing().ownerId == request.auth.uid)
+        );
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+
+      allow create: if hasAccessApproval()
+        && isValidId(projectId)
+        && isValidProject(incoming(), projectId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if hasAccessApproval()
+        && isValidId(projectId)
+        && isValidProject(incoming(), projectId)
+        && existing().ownerId == request.auth.uid
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Update default paper pattern
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'defaultSingleCount', 'defaultMultiCount', 'defaultDurationMinutes',
+            'defaultMarksSingle', 'defaultMarksMulti', 'defaultNegativeMarking',
+            'defaultMultiPartialCredit', 'defaultPassingPercent', 'defaultDifficulty',
+            'patternNotes', 'updatedAt'
+          ]) ||
+          // Action: Update material counts & total bytes
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'materialCount', 'totalSizeBytes', 'updatedAt'
+          ]) ||
+          // Action: Edit project metadata
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'subject', 'description', 'updatedAt'
+          ]) ||
+          // Action: Toggle public sharing for project link/code
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'isShared', 'ownerDisplayName', 'updatedAt'
+          ])
+        );
+
+      allow delete: if hasAccessApproval()
+        && isValidId(projectId)
+        && existing().ownerId == request.auth.uid;
+
+      // ---- /projects/{projectId}/materials/{materialId} (Master Gate) ----
+      match /materials/{materialId} {
+        allow get: if isValidId(projectId)
+          && isValidId(materialId)
+          && exists(projectRef(projectId))
+          && (
+            get(projectRef(projectId)).data.isShared == true
+            || (isSignedIn() && get(projectRef(projectId)).data.ownerId == request.auth.uid)
+          );
+
+        allow list: if (isSignedIn() && existing().ownerId == request.auth.uid)
+          || (exists(projectRef(projectId)) && get(projectRef(projectId)).data.isShared == true);
+
+        allow create: if hasAccessApproval()
+          && isValidId(projectId)
+          && isValidId(materialId)
+          && isValidProjectMaterial(incoming(), projectId, materialId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(projectRef(projectId))
+          && get(projectRef(projectId)).data.ownerId == request.auth.uid;
+
+        allow update: if false;
+
+        allow delete: if hasAccessApproval()
+          && isValidId(projectId)
+          && isValidId(materialId)
+          && existing().ownerId == request.auth.uid;
+
+        // ---- /projects/{projectId}/materials/{materialId}/banks/{bankId} ----
+        match /banks/{bankId} {
+          allow get: if isValidId(projectId)
+            && isValidId(materialId)
+            && bankId == 'extracted'
+            && exists(projectRef(projectId))
+            && (
+              get(projectRef(projectId)).data.isShared == true
+              || (isSignedIn() && get(projectRef(projectId)).data.ownerId == request.auth.uid)
+            );
+
+          allow list: if false;
+
+          allow create: if hasAccessApproval()
+            && isValidId(projectId)
+            && isValidId(materialId)
+            && bankId == 'extracted'
+            && isValidMaterialBank(incoming(), projectId, materialId)
+            && incoming().updatedAt == request.time
+            && exists(projectRef(projectId))
+            && get(projectRef(projectId)).data.ownerId == request.auth.uid;
+
+          allow update: if false;
+
+          allow delete: if hasAccessApproval()
+            && isValidId(projectId)
+            && isValidId(materialId)
+            && bankId == 'extracted'
+            && existing().ownerId == request.auth.uid;
+        }
+      }
+    }
+
+    // ---- /quizzes/{quizId} ----
+    match /quizzes/{quizId} {
+      allow get: if isValidId(quizId)
+        && (existing().isShared == true || (isSignedIn() && existing().ownerId == request.auth.uid));
+
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+
+      allow create: if hasAccessApproval()
+        && isValidId(quizId)
+        && isValidQuiz(incoming(), quizId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if hasAccessApproval()
+        && isValidId(quizId)
+        && isValidQuiz(incoming(), quizId)
+        && existing().ownerId == request.auth.uid
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['isShared', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'subject', 'description', 'durationMinutes', 'questionCount',
+            'difficulty', 'negativeMarking', 'marksPerQuestion', 'marksPerMulti',
+            'multiPartialCredit', 'passingPercent', 'shuffleQuestions',
+            'shuffleOptions', 'isShared', 'updatedAt'
+          ])
+        );
+
+      allow delete: if hasAccessApproval()
+        && isValidId(quizId)
+        && existing().ownerId == request.auth.uid;
+
+      match /banks/{bankId} {
+        allow get: if isValidId(quizId)
+          && bankId == 'main'
+          && exists(quizRef(quizId))
+          && (
+            get(quizRef(quizId)).data.isShared == true
+            || (isSignedIn() && get(quizRef(quizId)).data.ownerId == request.auth.uid)
+          );
+
+        allow list: if false;
+
+        allow create: if hasAccessApproval()
+          && isValidId(quizId)
+          && bankId == 'main'
+          && isValidQuizBank(incoming(), quizId)
+          && incoming().updatedAt == request.time
+          && existsAfter(quizRef(quizId))
+          && getAfter(quizRef(quizId)).data.ownerId == request.auth.uid;
+
+        allow update: if hasAccessApproval()
+          && isValidId(quizId)
+          && bankId == 'main'
+          && isValidQuizBank(incoming(), quizId)
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().quizId == existing().quizId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['questions', 'updatedAt'])
+          && exists(quizRef(quizId))
+          && get(quizRef(quizId)).data.ownerId == request.auth.uid;
+
+        allow delete: if hasAccessApproval()
+          && isValidId(quizId)
+          && bankId == 'main'
+          && existing().ownerId == request.auth.uid;
+      }
+    }
+
+    // ---- /attempts/{attemptId} ----
+    match /attempts/{attemptId} {
+      allow get: if isSignedIn()
+        && isValidId(attemptId)
+        && existing().ownerId == request.auth.uid;
+
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(attemptId)
+        && isValidAttempt(incoming(), attemptId)
+        && incoming().createdAt == request.time
+        && exists(quizRef(incoming().quizId))
+        && (
+          get(quizRef(incoming().quizId)).data.isShared == true
+          || get(quizRef(incoming().quizId)).data.ownerId == request.auth.uid
+        );
+
+      allow update: if false;
+
+      allow delete: if isVerifiedUser()
+        && isValidId(attemptId)
+        && existing().ownerId == request.auth.uid;
+    }
+  }
+}

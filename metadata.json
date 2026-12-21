@@ -1,0 +1,6 @@
+{
+  "name": "TestForge",
+  "description": "Upload textbook PDFs and assignment MCQs to generate timed, shareable computer-based tests with attempt records and smart retries.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
