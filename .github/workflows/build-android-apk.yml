@@ -47,6 +47,8 @@ jobs:
       - name: Build production web bundle
         env:
           VITE_API_BASE_URL: ${{ github.event.inputs.api_base_url || vars.VITE_API_BASE_URL || '' }}
+          VITE_APP_VERSION_CODE: ${{ github.run_number }}
+          VITE_APP_VERSION_NAME: 1.0.${{ github.run_number }}
         run: npm run build
 
       - name: Install Capacitor 8 CLI & Android platform

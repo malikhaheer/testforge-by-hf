@@ -16,12 +16,14 @@ import {
   Send,
   CheckCircle2,
   Download,
+  ArrowDownToLine,
 } from 'lucide-react';
-import { AdminNoteRecord } from '../types/quiz';
+import { AdminNoteRecord, AppReleaseConfig } from '../types/quiz';
 import { AppTheme, THEME_OPTIONS } from '../lib/theme';
 import { FOCUS_SOUND_OPTIONS, FocusSoundId } from '../lib/focusAudio';
 import { DeviceNotificationPermission } from '../lib/notifications';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { APP_VERSION_CODE, APP_VERSION_NAME, isSafeHttpsUrl } from '../lib/appVersion';
 
 interface SettingsViewProps {
   theme: AppTheme;
@@ -45,6 +47,7 @@ interface SettingsViewProps {
   onRequestPermission: (featureLabel?: string) => void;
   onOpenApprovals: () => void;
   adminNotes: AdminNoteRecord[];
+  releaseConfig: AppReleaseConfig;
 }
 
 export function SettingsView({
@@ -69,6 +72,7 @@ export function SettingsView({
   onRequestPermission,
   onOpenApprovals,
   adminNotes,
+  releaseConfig,
 }: SettingsViewProps) {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const permissionText =
@@ -85,11 +89,29 @@ export function SettingsView({
   return (
     <div className="max-w-3xl mx-auto px-3.5 sm:px-6 lg:px-8 py-5 sm:py-8 lg:py-10 space-y-6">
       <div className="pb-4 sm:pb-5 border-b border-slate-200 space-y-1">
-        <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900">Settings</h1>
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900">Settings</h1>
+          <span className="text-xs font-mono text-slate-500">
+            v{APP_VERSION_NAME} (Build #{APP_VERSION_CODE})
+          </span>
+        </div>
         <p className="text-sm text-slate-600">
           Manage notifications, theme, focus audio, account access, and admin notes for TestForge
           by Hf.
         </p>
+        {releaseConfig.versionCode > APP_VERSION_CODE && isSafeHttpsUrl(releaseConfig.apkUrl) && (
+          <div className="pt-2">
+            <a
+              href={releaseConfig.apkUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#1D4ED8] rounded-xl hover:bg-[#1E40AF] transition-colors"
+            >
+              <ArrowDownToLine className="w-3.5 h-3.5" />
+              Download New Version (v{releaseConfig.versionName})
+            </a>
+          </div>
+        )}
       </div>
 
       {/* Install App (Mobile / Desktop) */}
@@ -427,25 +449,46 @@ export function SettingsView({
           </div>
         ) : (
           <div className="divide-y divide-slate-100">
-            {adminNotes.map((note) => (
-              <div key={note.id} className="px-5 py-4 space-y-1">
-                <div className="flex items-start justify-between gap-2">
-                  <p className="text-sm font-semibold text-slate-900">{note.title}</p>
-                  {note.createdAt && (
-                    <span className="text-[11px] text-slate-400 whitespace-nowrap shrink-0">
-                      {note.createdAt.toLocaleDateString(undefined, {
-                        month: 'short',
-                        day: 'numeric',
-                      })}
-                    </span>
+            {adminNotes.map((note) => {
+              const safeApk = isSafeHttpsUrl(note.apkUrl) ? note.apkUrl : '';
+              return (
+                <div key={note.id} className="px-5 py-4 space-y-1.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="text-sm font-semibold text-slate-900">
+                      {note.title}
+                      {note.versionName ? (
+                        <span className="ml-2 text-[11px] font-mono font-medium text-[#1D4ED8]">
+                          v{note.versionName}
+                        </span>
+                      ) : null}
+                    </p>
+                    {note.createdAt && (
+                      <span className="text-[11px] text-slate-400 whitespace-nowrap shrink-0">
+                        {note.createdAt.toLocaleDateString(undefined, {
+                          month: 'short',
+                          day: 'numeric',
+                        })}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-600 whitespace-pre-wrap break-words leading-relaxed">
+                    {note.message}
+                  </p>
+                  {safeApk && (
+                    <a
+                      href={safeApk}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] rounded-lg hover:bg-[#1E40AF] transition-colors"
+                    >
+                      <ArrowDownToLine className="w-3.5 h-3.5" />
+                      Download APK{note.versionName ? ` (v${note.versionName})` : ''}
+                    </a>
                   )}
+                  <p className="text-[11px] text-slate-400">— {note.authorName}</p>
                 </div>
-                <p className="text-xs text-slate-600 whitespace-pre-wrap break-words leading-relaxed">
-                  {note.message}
-                </p>
-                <p className="text-[11px] text-slate-400">— {note.authorName}</p>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>

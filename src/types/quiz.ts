@@ -207,8 +207,30 @@ export interface AdminNoteRecord {
   authorId: string;
   authorName: string;
   isPublic: boolean;
+  apkUrl?: string;
+  versionName?: string;
   createdAt: Date | null;
 }
+
+export interface AppReleaseConfig {
+  versionCode: number;
+  versionName: string;
+  apkUrl: string;
+  releaseNotes: string;
+  requireUpdate: boolean;
+  updatedBy: string;
+  updatedAt: Date | null;
+}
+
+export const DEFAULT_APP_RELEASE_CONFIG: AppReleaseConfig = {
+  versionCode: 1,
+  versionName: '1.0.1',
+  apkUrl: '',
+  releaseNotes: '',
+  requireUpdate: false,
+  updatedBy: '',
+  updatedAt: null,
+};
 
 export interface ActiveExamSession {
   quiz: QuizFull;

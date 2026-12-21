@@ -201,7 +201,7 @@
     },
     "AdminNote": {
       "title": "AdminNote",
-      "description": "Broadcast announcement or note published by the developer admin to notify all users.",
+      "description": "Broadcast announcement or note published by the developer admin to notify all users, with optional APK update link.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 6, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -210,9 +210,26 @@
         "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
         "isPublic": { "type": "boolean" },
+        "apkUrl": { "type": "string", "maxLength": 600, "pattern": "^($|https://[^\\s<>\"]+)$" },
+        "versionName": { "type": "string", "maxLength": 40 },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "title", "message", "authorId", "authorName", "isPublic", "createdAt"]
+    },
+    "AppReleaseConfig": {
+      "title": "AppReleaseConfig",
+      "description": "Public latest release metadata at /appConfig/release used to enforce mandatory app updates and distribute the new APK URL.",
+      "type": "object",
+      "properties": {
+        "versionCode": { "type": "integer" },
+        "versionName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "apkUrl": { "type": "string", "maxLength": 600, "pattern": "^($|https://[^\\s<>\"]+)$" },
+        "releaseNotes": { "type": "string", "maxLength": 1000 },
+        "requireUpdate": { "type": "boolean" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["versionCode", "versionName", "apkUrl", "releaseNotes", "requireUpdate", "updatedBy", "updatedAt"]
     }
   },
   "firestore": {
@@ -246,7 +263,7 @@
     },
     "/appConfig/{docId}": {
       "schema": { "$ref": "AppAccessConfig" },
-      "description": "Single public config document ('access') storing developer WhatsApp and email contact info; writable only by admin."
+      "description": "Public config documents ('access' for developer WhatsApp/email and 'release' for AppReleaseConfig latest version & APK URL); writable only by admin."
     },
     "/approvedUsers/{emailKey}": {
       "schema": { "$ref": "ApprovedUser" },

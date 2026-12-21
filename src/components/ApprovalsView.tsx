@@ -11,10 +11,18 @@ import {
   Mail,
   Megaphone,
   Send,
+  ArrowDownToLine,
+  RefreshCw,
 } from 'lucide-react';
-import { AppAccessConfig, ApprovedUserRecord, AdminNoteRecord } from '../types/quiz';
+import {
+  AppAccessConfig,
+  AppReleaseConfig,
+  ApprovedUserRecord,
+  AdminNoteRecord,
+} from '../types/quiz';
 import {
   saveAppAccessConfig,
+  saveAppReleaseConfig,
   listApprovedUsers,
   upsertApprovedUser,
   updateApprovedUserStatus,
@@ -23,11 +31,13 @@ import {
   createAdminNote,
   deleteAdminNote,
 } from '../lib/storage';
-
+import { APP_VERSION_CODE, APP_VERSION_NAME, isSafeHttpsUrl } from '../lib/appVersion';
 import { PendingApprovalLinkData } from '../lib/validation';
 
 interface ApprovalsViewProps {
   config: AppAccessConfig;
+  releaseConfig: AppReleaseConfig;
+  onReleaseConfigChange: (next: AppReleaseConfig) => void;
   prefillApproval?: PendingApprovalLinkData | null;
   onClearPrefill?: () => void;
   onConfigChange: (next: AppAccessConfig) => void;
@@ -37,6 +47,8 @@ interface ApprovalsViewProps {
 
 export function ApprovalsView({
   config,
+  releaseConfig,
+  onReleaseConfigChange,
   prefillApproval,
   onClearPrefill,
   onConfigChange,
@@ -61,13 +73,31 @@ export function ApprovalsView({
   // Admin broadcast note form
   const [noteTitle, setNoteTitle] = useState('');
   const [noteMessage, setNoteMessage] = useState('');
+  const [noteApkUrl, setNoteApkUrl] = useState('');
+  const [noteVersionName, setNoteVersionName] = useState('');
   const [sendingNote, setSendingNote] = useState(false);
+
+  // Release / Mandatory Update config form
+  const [relVersionName, setRelVersionName] = useState(releaseConfig.versionName);
+  const [relVersionCode, setRelVersionCode] = useState(String(releaseConfig.versionCode));
+  const [relApkUrl, setRelApkUrl] = useState(releaseConfig.apkUrl);
+  const [relNotes, setRelNotes] = useState(releaseConfig.releaseNotes);
+  const [relRequireUpdate, setRelRequireUpdate] = useState(releaseConfig.requireUpdate);
+  const [savingRelease, setSavingRelease] = useState(false);
 
   useEffect(() => {
     setDevName(config.developerName);
     setContactEmail(config.contactEmail);
     setWhatsappNumber(config.whatsappNumber);
   }, [config]);
+
+  useEffect(() => {
+    setRelVersionName(releaseConfig.versionName);
+    setRelVersionCode(String(releaseConfig.versionCode));
+    setRelApkUrl(releaseConfig.apkUrl);
+    setRelNotes(releaseConfig.releaseNotes);
+    setRelRequireUpdate(releaseConfig.requireUpdate);
+  }, [releaseConfig]);
 
   useEffect(() => {
     if (!prefillApproval) return;
@@ -196,6 +226,49 @@ export function ApprovalsView({
     }
   }
 
+  async function handleSaveRelease(andNotify: boolean) {
+    const parsedCode = Math.round(Number(relVersionCode));
+    if (!Number.isInteger(parsedCode) || parsedCode < 1 || parsedCode > 1000000) {
+      onNotify('error', 'Enter a valid build number (1 or higher).');
+      return;
+    }
+    if (!relVersionName.trim()) {
+      onNotify('error', 'Enter a version name such as 1.0.8.');
+      return;
+    }
+    setSavingRelease(true);
+    try {
+      const saved = await saveAppReleaseConfig({
+        versionCode: parsedCode,
+        versionName: relVersionName,
+        apkUrl: relApkUrl,
+        releaseNotes: relNotes,
+        requireUpdate: relRequireUpdate,
+      });
+      onReleaseConfigChange(saved);
+
+      if (andNotify) {
+        const messageBody =
+          saved.releaseNotes.trim() ||
+          `A new version of TestForge by Hf (v${saved.versionName}) is available. Please update to keep using all extra features.`;
+        await createAdminNote({
+          title: `New App Update: v${saved.versionName}`,
+          message: messageBody,
+          authorName: config.developerName || 'Hf',
+          apkUrl: saved.apkUrl,
+          versionName: saved.versionName,
+        });
+        onNotify('success', `Release v${saved.versionName} saved and sent to all users!`);
+      } else {
+        onNotify('success', `Release v${saved.versionName} (Build #${saved.versionCode}) saved.`);
+      }
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Could not save release settings.');
+    } finally {
+      setSavingRelease(false);
+    }
+  }
+
   async function handlePublishNote(e: FormEvent) {
     e.preventDefault();
     if (!noteTitle.trim()) {
@@ -212,9 +285,13 @@ export function ApprovalsView({
         title: noteTitle,
         message: noteMessage,
         authorName: config.developerName || 'Hf',
+        apkUrl: noteApkUrl,
+        versionName: noteVersionName,
       });
       setNoteTitle('');
       setNoteMessage('');
+      setNoteApkUrl('');
+      setNoteVersionName('');
       onNotify('success', 'Note shared! All users will receive a notification.');
     } catch (err) {
       onNotify('error', err instanceof Error ? err.message : 'Could not send note.');
@@ -526,6 +603,131 @@ export function ApprovalsView({
         )}
       </section>
 
+      {/* App Version & Mandatory Update Control */}
+      <section className="bg-white border border-slate-200 rounded-2xl sm:rounded-xl p-5 sm:p-6 space-y-4">
+        <div className="flex items-start justify-between gap-3 flex-wrap">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 flex items-center justify-center shrink-0">
+              <RefreshCw className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="font-display text-base font-semibold text-slate-900">
+                App Version &amp; Mandatory Update
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                When you install a newer build on this admin device, it automatically updates the
+                latest version. Outdated users keep Shared Test Join unlocked while extra features
+                pause until they update.
+              </p>
+            </div>
+          </div>
+          <span className="text-xs font-mono text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1 shrink-0">
+            Admin build: v{APP_VERSION_NAME} (#{APP_VERSION_CODE})
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">
+              Latest Version Name
+            </label>
+            <input
+              type="text"
+              maxLength={40}
+              value={relVersionName}
+              onChange={(e) => setRelVersionName(e.target.value)}
+              placeholder="e.g. 1.0.8"
+              className="w-full px-3 py-2 text-sm font-mono bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-[#1D4ED8]"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">
+              Latest Build Number (versionCode)
+            </label>
+            <input
+              type="number"
+              min={1}
+              max={1000000}
+              value={relVersionCode}
+              onChange={(e) => setRelVersionCode(e.target.value)}
+              placeholder="e.g. 8"
+              className="w-full px-3 py-2 text-sm font-mono bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-[#1D4ED8]"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="flex items-center gap-1.5 text-xs font-medium text-slate-700 mb-1">
+            <ArrowDownToLine className="w-3.5 h-3.5 text-[#1D4ED8]" />
+            New APK Download Link (https://...)
+          </label>
+          <input
+            type="url"
+            maxLength={600}
+            value={relApkUrl}
+            onChange={(e) => setRelApkUrl(e.target.value)}
+            placeholder="https://github.com/malikhaheer/testforge-by-hf/actions or Google Drive link"
+            className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-[#1D4ED8]"
+          />
+        </div>
+
+        <div>
+          <label className="block text-xs font-medium text-slate-700 mb-1">
+            Update Notes (shown to outdated users)
+          </label>
+          <textarea
+            rows={2}
+            maxLength={1000}
+            value={relNotes}
+            onChange={(e) => setRelNotes(e.target.value)}
+            placeholder="Describe what is new in this version..."
+            className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-[#1D4ED8] resize-y"
+          />
+        </div>
+
+        <label className="flex items-start gap-2.5 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={relRequireUpdate}
+            onChange={(e) => setRelRequireUpdate(e.target.checked)}
+            className="mt-0.5 w-4 h-4 accent-[#1D4ED8] rounded"
+          />
+          <span className="text-xs text-slate-700 leading-relaxed">
+            Require users on older builds to update before accessing Studio, Projects, Library,
+            and Records (Shared Test Join and Settings stay unlocked).
+          </span>
+        </label>
+
+        <div className="flex flex-wrap items-center gap-2.5 pt-1">
+          <button
+            type="button"
+            disabled={savingRelease}
+            onClick={() => handleSaveRelease(false)}
+            className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-semibold text-slate-800 bg-slate-100 border border-slate-200 rounded-xl hover:bg-slate-200 transition-colors disabled:opacity-60"
+          >
+            {savingRelease ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Save className="w-4 h-4" />
+            )}
+            Save Release
+          </button>
+          <button
+            type="button"
+            disabled={savingRelease}
+            onClick={() => handleSaveRelease(true)}
+            className="min-h-[42px] inline-flex items-center justify-center gap-2 px-5 py-2 text-sm font-semibold text-white bg-[#1D4ED8] rounded-xl hover:bg-[#1E40AF] transition-colors disabled:opacity-60"
+          >
+            {savingRelease ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Send className="w-4 h-4" />
+            )}
+            Save &amp; Notify All Users
+          </button>
+        </div>
+      </section>
+
       {/* Send Note to All Users */}
       <section className="bg-white border border-slate-200 rounded-2xl sm:rounded-xl p-5 sm:p-6 space-y-4">
         <div className="flex items-start gap-3">
@@ -534,11 +736,11 @@ export function ApprovalsView({
           </div>
           <div>
             <h2 className="font-display text-base font-semibold text-slate-900">
-              Send Note to All Users
+              Send Note &amp; APK Link to All Users
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Publish an announcement or update. Every user gets a notification in-app and on their
-              device when notifications are allowed.
+              Publish an announcement or share a new APK download link. Every user gets a
+              notification in-app and on their device when notifications are allowed.
             </p>
           </div>
         </div>
@@ -551,7 +753,7 @@ export function ApprovalsView({
               maxLength={120}
               value={noteTitle}
               onChange={(e) => setNoteTitle(e.target.value)}
-              placeholder="e.g. New Mock Test Added / Maintenance Notice"
+              placeholder="e.g. New Mock Test Added / Update v1.0.8 Ready"
               className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-[#1D4ED8]"
             />
           </div>
@@ -565,6 +767,35 @@ export function ApprovalsView({
               placeholder="Write your note for all TestForge by Hf users..."
               className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-[#1D4ED8] resize-y"
             />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="sm:col-span-2">
+              <label className="flex items-center gap-1.5 text-xs font-medium text-slate-700 mb-1">
+                <ArrowDownToLine className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                APK Download Link (optional, https://...)
+              </label>
+              <input
+                type="url"
+                maxLength={600}
+                value={noteApkUrl}
+                onChange={(e) => setNoteApkUrl(e.target.value)}
+                placeholder="https://... direct APK link"
+                className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-[#1D4ED8]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Version (optional)
+              </label>
+              <input
+                type="text"
+                maxLength={40}
+                value={noteVersionName}
+                onChange={(e) => setNoteVersionName(e.target.value)}
+                placeholder="e.g. 1.0.8"
+                className="w-full px-3 py-2 text-sm font-mono bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-[#1D4ED8]"
+              />
+            </div>
           </div>
           <button
             type="submit"
@@ -586,37 +817,56 @@ export function ApprovalsView({
               Published Notes ({adminNotes.length})
             </h3>
             <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
-              {adminNotes.map((note) => (
-                <div
-                  key={note.id}
-                  className="px-4 py-3 flex items-start justify-between gap-3 bg-slate-50/60"
-                >
-                  <div className="min-w-0 flex-1 space-y-0.5">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <p className="text-sm font-semibold text-slate-900">{note.title}</p>
-                      {note.createdAt && (
-                        <span className="text-[11px] text-slate-400">
-                          {note.createdAt.toLocaleDateString(undefined, {
-                            month: 'short',
-                            day: 'numeric',
-                          })}
-                        </span>
+              {adminNotes.map((note) => {
+                const safeApk = isSafeHttpsUrl(note.apkUrl) ? note.apkUrl : '';
+                return (
+                  <div
+                    key={note.id}
+                    className="px-4 py-3 flex items-start justify-between gap-3 bg-slate-50/60"
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <p className="text-sm font-semibold text-slate-900">{note.title}</p>
+                        {note.versionName && (
+                          <span className="text-[11px] font-mono text-[#1D4ED8]">
+                            v{note.versionName}
+                          </span>
+                        )}
+                        {note.createdAt && (
+                          <span className="text-[11px] text-slate-400">
+                            {note.createdAt.toLocaleDateString(undefined, {
+                              month: 'short',
+                              day: 'numeric',
+                            })}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-600 whitespace-pre-wrap break-words leading-relaxed">
+                        {note.message}
+                      </p>
+                      {safeApk && (
+                        <a
+                          href={safeApk}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#1D4ED8] hover:underline"
+                        >
+                          <ArrowDownToLine className="w-3.5 h-3.5" />
+                          Download APK
+                        </a>
                       )}
                     </div>
-                    <p className="text-xs text-slate-600 whitespace-pre-wrap break-words leading-relaxed">
-                      {note.message}
-                    </p>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteNote(note.id)}
+                      aria-label={`Delete note ${note.title}`}
+                      className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-red-700 hover:bg-red-50 transition-colors shrink-0"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteNote(note.id)}
-                    aria-label={`Delete note ${note.title}`}
-                    className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-red-700 hover:bg-red-50 transition-colors shrink-0"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}

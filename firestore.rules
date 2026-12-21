@@ -97,9 +97,34 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidSafeHttpsUrl(val) {
+      return val is string
+        && val.size() <= 600
+        && (val.size() == 0 || val.matches('^https://[^\\s<>"]+$'));
+    }
+
+    function isValidAppReleaseConfig(data) {
+      return data.keys().hasAll([
+          'versionCode', 'versionName', 'apkUrl', 'releaseNotes',
+          'requireUpdate', 'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'versionCode', 'versionName', 'apkUrl', 'releaseNotes',
+          'requireUpdate', 'updatedBy', 'updatedAt'
+        ])
+        && data.versionCode is int && data.versionCode >= 1 && data.versionCode <= 1000000
+        && data.versionName is string && data.versionName.size() >= 1 && data.versionName.size() <= 40
+        && isValidSafeHttpsUrl(data.apkUrl)
+        && data.releaseNotes is string && data.releaseNotes.size() <= 1000
+        && data.requireUpdate is bool
+        && data.updatedBy == request.auth.uid
+        && isValidUid(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
     function isValidAdminNote(data, noteId) {
       return data.keys().hasAll(['id', 'title', 'message', 'authorId', 'authorName', 'isPublic', 'createdAt'])
-        && data.keys().hasOnly(['id', 'title', 'message', 'authorId', 'authorName', 'isPublic', 'createdAt'])
+        && data.keys().hasOnly(['id', 'title', 'message', 'authorId', 'authorName', 'isPublic', 'createdAt', 'apkUrl', 'versionName'])
         && data.id == noteId
         && isValidId(data.id)
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
@@ -108,6 +133,8 @@ service cloud.firestore {
         && isValidUid(data.authorId)
         && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
         && data.isPublic == true
+        && (!('apkUrl' in data) || isValidSafeHttpsUrl(data.apkUrl))
+        && (!('versionName' in data) || (data.versionName is string && data.versionName.size() <= 40))
         && data.createdAt is timestamp;
     }
 
@@ -358,15 +385,15 @@ service cloud.firestore {
 
     // ---- /appConfig/{docId} ----
     match /appConfig/{docId} {
-      allow get: if docId == 'access';
+      allow get: if docId == 'access' || docId == 'release';
       allow list: if false;
-      allow create: if docId == 'access'
-        && isAdmin()
-        && isValidAppConfig(incoming())
+      allow create: if isAdmin()
+        && ((docId == 'access' && isValidAppConfig(incoming()))
+          || (docId == 'release' && isValidAppReleaseConfig(incoming())))
         && incoming().updatedAt == request.time;
-      allow update: if docId == 'access'
-        && isAdmin()
-        && isValidAppConfig(incoming())
+      allow update: if isAdmin()
+        && ((docId == 'access' && isValidAppConfig(incoming()))
+          || (docId == 'release' && isValidAppReleaseConfig(incoming())))
         && incoming().updatedAt == request.time;
       allow delete: if false;
     }

@@ -30,12 +30,15 @@ import {
   ProjectMaterial,
   MaterialCategory,
   AppAccessConfig,
+  AppReleaseConfig,
   ApprovedUserRecord,
   AdminNoteRecord,
   DEFAULT_APP_ACCESS_CONFIG,
+  DEFAULT_APP_RELEASE_CONFIG,
   FIELD_LIMITS,
 } from '../types/quiz';
 import { clampQuizConfig, generateSafeId, sanitizeQuestions } from './validation';
+import { sanitizeOptionalHttpsUrl } from './appVersion';
 import { resolveApiUrl } from './api';
 
 const LOCAL_ATTEMPTS_KEY = 'testforge_guest_attempts_v1';
@@ -1170,8 +1173,84 @@ export function subscribeToUserApproval(
   );
 }
 
+// ---- App Release & Mandatory Update Config (/appConfig/release) ----
+function mapAppReleaseDoc(data: Record<string, unknown>): AppReleaseConfig {
+  const versionCodeNum = Number(data.versionCode);
+  return {
+    versionCode:
+      Number.isInteger(versionCodeNum) && versionCodeNum >= 1 ? versionCodeNum : 1,
+    versionName: String(data.versionName ?? '1.0.1').trim().slice(0, 40) || '1.0.1',
+    apkUrl: String(data.apkUrl ?? '').trim().slice(0, 600),
+    releaseNotes: String(data.releaseNotes ?? '').trim().slice(0, 1000),
+    requireUpdate: Boolean(data.requireUpdate),
+    updatedBy: String(data.updatedBy ?? ''),
+    updatedAt: toDate(data.updatedAt),
+  };
+}
+
+export function subscribeToAppReleaseConfig(
+  onUpdate: (release: AppReleaseConfig, existsInDb: boolean) => void
+): Unsubscribe {
+  return onSnapshot(
+    doc(db, 'appConfig', 'release'),
+    (snap) => {
+      if (!snap.exists()) {
+        onUpdate(DEFAULT_APP_RELEASE_CONFIG, false);
+        return;
+      }
+      onUpdate(mapAppReleaseDoc(snap.data() as Record<string, unknown>), true);
+    },
+    () => {
+      // Keep previous release state on transient error
+    }
+  );
+}
+
+export async function saveAppReleaseConfig(input: {
+  versionCode: number;
+  versionName: string;
+  apkUrl?: string;
+  releaseNotes?: string;
+  requireUpdate: boolean;
+}): Promise<AppReleaseConfig> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Please sign in as the developer first.');
+
+  const versionCode = Math.max(1, Math.min(1000000, Math.round(Number(input.versionCode) || 1)));
+  const versionName = input.versionName.trim().slice(0, 40) || `1.0.${versionCode}`;
+  const apkUrl = sanitizeOptionalHttpsUrl(input.apkUrl);
+  const releaseNotes = (input.releaseNotes ?? '').trim().slice(0, 1000);
+  const requireUpdate = Boolean(input.requireUpdate);
+
+  const path = 'appConfig/release';
+  try {
+    await setDoc(doc(db, 'appConfig', 'release'), {
+      versionCode,
+      versionName,
+      apkUrl,
+      releaseNotes,
+      requireUpdate,
+      updatedBy: user.uid,
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      versionCode,
+      versionName,
+      apkUrl,
+      releaseNotes,
+      requireUpdate,
+      updatedBy: user.uid,
+      updatedAt: new Date(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
 // ---- Admin Broadcast Notes / Announcements ----
 function mapAdminNoteDoc(id: string, data: Record<string, unknown>): AdminNoteRecord {
+  const apkUrl = typeof data.apkUrl === 'string' ? data.apkUrl.trim() : '';
+  const versionName = typeof data.versionName === 'string' ? data.versionName.trim() : '';
   return {
     id: String(data.id ?? id),
     title: String(data.title ?? 'Announcement'),
@@ -1179,6 +1258,8 @@ function mapAdminNoteDoc(id: string, data: Record<string, unknown>): AdminNoteRe
     authorId: String(data.authorId ?? ''),
     authorName: String(data.authorName ?? 'Hf'),
     isPublic: Boolean(data.isPublic ?? true),
+    ...(apkUrl ? { apkUrl } : {}),
+    ...(versionName ? { versionName } : {}),
     createdAt: toDate(data.createdAt),
   };
 }
@@ -1205,6 +1286,8 @@ export async function createAdminNote(input: {
   title: string;
   message: string;
   authorName?: string;
+  apkUrl?: string;
+  versionName?: string;
 }): Promise<AdminNoteRecord> {
   const user = auth.currentUser;
   if (!user) throw new Error('Please sign in as the developer first.');
@@ -1214,21 +1297,28 @@ export async function createAdminNote(input: {
   if (title.length < 1) throw new Error('Please enter a note title.');
   if (message.length < 1) throw new Error('Please enter a message for users.');
 
+  const apkUrl = sanitizeOptionalHttpsUrl(input.apkUrl);
+  const versionName = (input.versionName ?? '').trim().slice(0, 40);
+
   const authorName =
     (input.authorName || user.displayName || 'Hf').trim().slice(0, 80) || 'Hf';
   const noteId = generateSafeId('note');
   const path = `announcements/${noteId}`;
 
+  const payload: Record<string, unknown> = {
+    id: noteId,
+    title,
+    message,
+    authorId: user.uid,
+    authorName,
+    isPublic: true,
+    createdAt: serverTimestamp(),
+  };
+  if (apkUrl) payload.apkUrl = apkUrl;
+  if (versionName) payload.versionName = versionName;
+
   try {
-    await setDoc(doc(db, 'announcements', noteId), {
-      id: noteId,
-      title,
-      message,
-      authorId: user.uid,
-      authorName,
-      isPublic: true,
-      createdAt: serverTimestamp(),
-    });
+    await setDoc(doc(db, 'announcements', noteId), payload);
     return {
       id: noteId,
       title,
@@ -1236,6 +1326,8 @@ export async function createAdminNote(input: {
       authorId: user.uid,
       authorName,
       isPublic: true,
+      ...(apkUrl ? { apkUrl } : {}),
+      ...(versionName ? { versionName } : {}),
       createdAt: new Date(),
     };
   } catch (error) {

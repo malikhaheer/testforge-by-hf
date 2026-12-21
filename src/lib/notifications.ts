@@ -1,6 +1,6 @@
 import { getNativeLocalNotifications, isNativeCapacitor } from './platform';
 
-export type NotificationKind = 'approval' | 'announcement' | 'system';
+export type NotificationKind = 'approval' | 'announcement' | 'system' | 'update';
 
 export interface AppNotificationItem {
   id: string;
@@ -9,6 +9,8 @@ export interface AppNotificationItem {
   body: string;
   createdAtIso: string;
   read: boolean;
+  actionUrl?: string;
+  actionLabel?: string;
 }
 
 const NOTIF_ENABLED_KEY = 'testforge_notif_enabled_v1';

@@ -20,6 +20,8 @@ import {
   loadLocalGuestAttempts,
   deleteAttempt,
   fetchAppAccessConfig,
+  subscribeToAppReleaseConfig,
+  saveAppReleaseConfig,
   subscribeToUserApproval,
   subscribeToAdminNotes,
 } from './lib/storage';
@@ -27,8 +29,10 @@ import {
   AppView,
   ADMIN_EMAIL,
   AppAccessConfig,
+  AppReleaseConfig,
   AdminNoteRecord,
   DEFAULT_APP_ACCESS_CONFIG,
+  DEFAULT_APP_RELEASE_CONFIG,
   ProjectMeta,
   ProjectMaterial,
   QuizMeta,
@@ -77,7 +81,9 @@ import { ApprovalsView } from './components/ApprovalsView';
 import { SettingsView } from './components/SettingsView';
 import { NotificationsDrawer } from './components/NotificationsDrawer';
 import { NotificationPromptBanner } from './components/NotificationPromptBanner';
+import { UpdateRequiredBanner, UpdateRequiredView } from './components/UpdateRequiredCard';
 import { SharedProjectView } from './components/SharedProjectView';
+import { APP_VERSION_CODE, APP_VERSION_NAME, isSafeHttpsUrl } from './lib/appVersion';
 import {
   AppNotificationItem,
   DeviceNotificationPermission,
@@ -164,6 +170,10 @@ function TestForgeApp() {
 
   // Notifications & admin broadcast notes
   const [adminNotes, setAdminNotes] = useState<AdminNoteRecord[]>([]);
+  const [releaseConfig, setReleaseConfig] = useState<AppReleaseConfig>(DEFAULT_APP_RELEASE_CONFIG);
+  const [releaseLoaded, setReleaseLoaded] = useState(false);
+  const [releaseExistsInDb, setReleaseExistsInDb] = useState(false);
+  const autoPromotedVersionRef = useRef<number | null>(null);
   const [notifications, setNotifications] = useState<AppNotificationItem[]>(() =>
     loadNotificationInbox()
   );
@@ -241,6 +251,9 @@ function TestForgeApp() {
 
   const isAdmin = Boolean(user?.email && user.email.toLowerCase() === ADMIN_EMAIL);
   const hasFullAccess = isAdmin || accessApproved;
+  const isUpdateRequired = Boolean(
+    !isAdmin && releaseConfig.requireUpdate && APP_VERSION_CODE < releaseConfig.versionCode
+  );
 
   const openPermissionModal = useCallback((featureLabel?: string) => {
     setPermissionFeatureLabel(featureLabel);
@@ -252,7 +265,13 @@ function TestForgeApp() {
       kind: AppNotificationItem['kind'],
       title: string,
       body: string,
-      options?: { id?: string; tag?: string; toast?: boolean }
+      options?: {
+        id?: string;
+        tag?: string;
+        toast?: boolean;
+        actionUrl?: string;
+        actionLabel?: string;
+      }
     ) => {
       const item: AppNotificationItem = {
         id: options?.id || generateSafeId('ntf'),
@@ -261,6 +280,8 @@ function TestForgeApp() {
         body,
         createdAtIso: new Date().toISOString(),
         read: false,
+        ...(options?.actionUrl ? { actionUrl: options.actionUrl } : {}),
+        ...(options?.actionLabel ? { actionLabel: options.actionLabel } : {}),
       };
       setNotifications((prev) => {
         if (prev.some((p) => p.id === item.id)) return prev;
@@ -307,6 +328,83 @@ function TestForgeApp() {
     };
   }, []);
 
+  // Subscribe to public App Release Config (/appConfig/release)
+  useEffect(() => {
+    const unsubscribe = subscribeToAppReleaseConfig((release, existsInDb) => {
+      setReleaseConfig(release);
+      setReleaseExistsInDb(existsInDb);
+      setReleaseLoaded(true);
+    });
+    return unsubscribe;
+  }, []);
+
+  // Auto-promote latest version when Admin opens a newer installed build
+  useEffect(() => {
+    if (!authReady || !isAdmin || !releaseLoaded) return;
+    if (autoPromotedVersionRef.current === APP_VERSION_CODE) return;
+    const needsSeed = !releaseExistsInDb;
+    const isNewerAdminBuild = APP_VERSION_CODE > releaseConfig.versionCode;
+    if (!needsSeed && !isNewerAdminBuild) return;
+
+    autoPromotedVersionRef.current = APP_VERSION_CODE;
+    saveAppReleaseConfig({
+      versionCode: APP_VERSION_CODE,
+      versionName: APP_VERSION_NAME,
+      apkUrl: releaseConfig.apkUrl,
+      releaseNotes: releaseConfig.releaseNotes,
+      requireUpdate: isNewerAdminBuild ? true : releaseConfig.requireUpdate,
+    })
+      .then((saved) => {
+        setReleaseConfig(saved);
+        setReleaseExistsInDb(true);
+        if (isNewerAdminBuild) {
+          notify(
+            'success',
+            `New version v${saved.versionName} (#${saved.versionCode}) is now live! Other users will be asked to update.`
+          );
+        }
+      })
+      .catch(() => {
+        autoPromotedVersionRef.current = null;
+      });
+  }, [
+    authReady,
+    isAdmin,
+    releaseLoaded,
+    releaseExistsInDb,
+    releaseConfig.versionCode,
+    releaseConfig.apkUrl,
+    releaseConfig.releaseNotes,
+    releaseConfig.requireUpdate,
+    notify,
+  ]);
+
+  // Notify outdated users automatically when a mandatory update is active
+  useEffect(() => {
+    if (!isUpdateRequired) return;
+    const safeApk = isSafeHttpsUrl(releaseConfig.apkUrl) ? releaseConfig.apkUrl : '';
+    pushNotification(
+      'update',
+      `Update Required: v${releaseConfig.versionName}`,
+      releaseConfig.releaseNotes ||
+        `A new version of TestForge by Hf (v${releaseConfig.versionName}) is required to unlock extra features. Joining shared tests still works.`,
+      {
+        id: `release_v${releaseConfig.versionCode}`,
+        tag: `release_v${releaseConfig.versionCode}`,
+        toast: false,
+        actionUrl: safeApk || undefined,
+        actionLabel: safeApk ? `Download APK (v${releaseConfig.versionName})` : undefined,
+      }
+    );
+  }, [
+    isUpdateRequired,
+    releaseConfig.versionCode,
+    releaseConfig.versionName,
+    releaseConfig.releaseNotes,
+    releaseConfig.apkUrl,
+    pushNotification,
+  ]);
+
   // Subscribe to public Admin Notes / Announcements (live notifications for everyone)
   useEffect(() => {
     const unsubscribe = subscribeToAdminNotes((notes) => {
@@ -317,10 +415,15 @@ function TestForgeApp() {
         const isInitial = !initialNotesLoadedRef.current;
         const toNotify = isInitial ? unseen.slice(0, 3) : unseen;
         for (const note of [...toNotify].reverse()) {
-          pushNotification('announcement', note.title, note.message, {
+          const safeApk = isSafeHttpsUrl(note.apkUrl) ? note.apkUrl : '';
+          pushNotification(safeApk ? 'update' : 'announcement', note.title, note.message, {
             id: `note_${note.id}`,
             tag: `note_${note.id}`,
             toast: !isInitial,
+            actionUrl: safeApk || undefined,
+            actionLabel: safeApk
+              ? `Download APK${note.versionName ? ` (v${note.versionName})` : ''}`
+              : undefined,
           });
         }
         saveSeenNoteIds([...seenSet, ...notes.map((n) => n.id)]);
@@ -576,6 +679,7 @@ function TestForgeApp() {
     }
 
     if (
+      !isUpdateRequired &&
       !hasFullAccess &&
       (view === 'studio' ||
         view === 'projects' ||
@@ -1055,6 +1159,13 @@ function TestForgeApp() {
         />
       )}
 
+      {!isActiveExam && isUpdateRequired && (
+        <UpdateRequiredBanner
+          release={releaseConfig}
+          onOpenNotifications={() => setNotifDrawerOpen(true)}
+        />
+      )}
+
       <main className={`flex-1 ${isActiveExam ? '' : 'pb-24 lg:pb-8'}`}>
         {lobbyLoading ? (
           <div className="max-w-3xl mx-auto px-4 sm:px-6 py-24 text-center space-y-3">
@@ -1116,6 +1227,10 @@ function TestForgeApp() {
             }}
             onOpenInMyProjects={() => handleNavigate('projects')}
             onCloneProject={() => {
+              if (isUpdateRequired) {
+                notify('info', `Please update to v${releaseConfig.versionName} to save copies.`);
+                return;
+              }
               if (!hasFullAccess) {
                 openPermissionModal('Save Copy to My Projects');
                 return;
@@ -1124,6 +1239,10 @@ function TestForgeApp() {
             }}
             onSignIn={handleSignIn}
             onDraftReady={(draft) => {
+              if (isUpdateRequired) {
+                notify('info', `Please update to v${releaseConfig.versionName} to generate tests.`);
+                return;
+              }
               if (!hasFullAccess) {
                 openPermissionModal('Generate CBT Test from Project');
                 return;
@@ -1238,12 +1357,30 @@ function TestForgeApp() {
             onRequestPermission={openPermissionModal}
             onOpenApprovals={() => handleNavigate('approvals')}
             adminNotes={adminNotes}
+            releaseConfig={releaseConfig}
           />
         ) : approvalChecking ? (
           <div className="max-w-3xl mx-auto px-4 sm:px-6 py-24 text-center space-y-3">
             <Loader2 className="w-6 h-6 animate-spin text-[#1D4ED8] mx-auto" />
             <p className="text-sm text-slate-600">Checking your access...</p>
           </div>
+        ) : isUpdateRequired ? (
+          <UpdateRequiredView
+            release={releaseConfig}
+            featureName={
+              currentView === 'studio'
+                ? 'Studio'
+                : currentView === 'projects'
+                  ? 'Subject Projects'
+                  : currentView === 'library'
+                    ? 'Saved Tests Library'
+                    : currentView === 'records'
+                      ? 'Records'
+                      : undefined
+            }
+            onOpenJoin={() => setJoinModalOpen(true)}
+            onOpenNotifications={() => setNotifDrawerOpen(true)}
+          />
         ) : !hasFullAccess ? (
           <GuestWelcomeView
             loadingJoin={joinLoading}
@@ -1257,6 +1394,8 @@ function TestForgeApp() {
         ) : currentView === 'approvals' && isAdmin ? (
           <ApprovalsView
             config={accessConfig}
+            releaseConfig={releaseConfig}
+            onReleaseConfigChange={setReleaseConfig}
             prefillApproval={pendingApproval}
             onClearPrefill={() => {
               setPendingApproval(null);

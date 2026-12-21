@@ -1,6 +1,17 @@
 import { useEffect } from 'react';
-import { Bell, X, CheckCircle2, Megaphone, Info, CheckCheck, Trash2, Settings } from 'lucide-react';
+import {
+  Bell,
+  X,
+  CheckCircle2,
+  Megaphone,
+  Info,
+  CheckCheck,
+  Trash2,
+  Settings,
+  ArrowDownToLine,
+} from 'lucide-react';
 import { AppNotificationItem, DeviceNotificationPermission } from '../lib/notifications';
+import { isSafeHttpsUrl } from '../lib/appVersion';
 
 interface NotificationsDrawerProps {
   open: boolean;
@@ -146,15 +157,20 @@ export function NotificationsDrawer({
               const Icon =
                 item.kind === 'approval'
                   ? CheckCircle2
-                  : item.kind === 'announcement'
-                    ? Megaphone
-                    : Info;
+                  : item.kind === 'update'
+                    ? ArrowDownToLine
+                    : item.kind === 'announcement'
+                      ? Megaphone
+                      : Info;
               const iconColor =
                 item.kind === 'approval'
                   ? 'text-emerald-700 bg-emerald-50'
-                  : item.kind === 'announcement'
-                    ? 'text-[#1D4ED8] bg-[#1D4ED8]/10'
-                    : 'text-slate-600 bg-slate-100';
+                  : item.kind === 'update'
+                    ? 'text-amber-800 bg-amber-50'
+                    : item.kind === 'announcement'
+                      ? 'text-[#1D4ED8] bg-[#1D4ED8]/10'
+                      : 'text-slate-600 bg-slate-100';
+              const safeActionUrl = isSafeHttpsUrl(item.actionUrl) ? item.actionUrl : '';
 
               return (
                 <div
@@ -168,7 +184,7 @@ export function NotificationsDrawer({
                   >
                     <Icon className="w-4 h-4" />
                   </div>
-                  <div className="flex-1 min-w-0 space-y-0.5">
+                  <div className="flex-1 min-w-0 space-y-1">
                     <div className="flex items-start justify-between gap-2">
                       <p
                         className={`text-sm leading-snug ${
@@ -184,6 +200,17 @@ export function NotificationsDrawer({
                     <p className="text-xs text-slate-600 whitespace-pre-wrap break-words leading-relaxed">
                       {item.body}
                     </p>
+                    {safeActionUrl && (
+                      <a
+                        href={safeActionUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] rounded-lg hover:bg-[#1E40AF] transition-colors"
+                      >
+                        <ArrowDownToLine className="w-3.5 h-3.5" />
+                        {item.actionLabel || 'Download APK'}
+                      </a>
+                    )}
                   </div>
                 </div>
               );
