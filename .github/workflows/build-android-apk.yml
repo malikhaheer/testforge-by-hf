@@ -69,7 +69,23 @@ jobs:
         run: npm install -g --no-audit --no-fund @bubblewrap/cli
 
       - name: Configure Bubblewrap toolchain
-        run: bubblewrap updateConfig --jdkPath="$JAVA_HOME" --androidSdkPath="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+        run: |
+          node -e '
+            const fs = require("fs");
+            const os = require("os");
+            const path = require("path");
+            const jdkPath = process.env.JAVA_HOME;
+            const androidSdkPath = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT;
+            if (!jdkPath || !androidSdkPath) {
+              console.error(`::error::Missing toolchain path. JAVA_HOME=${jdkPath || ""}, ANDROID_SDK=${androidSdkPath || ""}`);
+              process.exit(1);
+            }
+            const dir = path.join(os.homedir(), ".bubblewrap");
+            fs.mkdirSync(dir, { recursive: true });
+            const cfgPath = path.join(dir, "config.json");
+            fs.writeFileSync(cfgPath, JSON.stringify({ jdkPath, androidSdkPath }, null, 2));
+            console.log("Wrote", cfgPath, fs.readFileSync(cfgPath, "utf8"));
+          '
 
       - name: Check signing key mode
         id: key-mode
