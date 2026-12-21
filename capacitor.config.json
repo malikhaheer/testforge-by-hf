@@ -1,0 +1,13 @@
+{
+  "appId": "com.hf.testforge",
+  "appName": "TestForge by Hf",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https",
+    "cleartext": false
+  },
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#F6F8FB"
+  }
+}
